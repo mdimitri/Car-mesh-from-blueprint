@@ -1,0 +1,573 @@
+"""Vehicle mesher that cuts the body along the lines of the drawing.
+
+The body is two sheets sewn together along the car's outline: a side sheet (the side view, pushed out to the
+body width) and a centre strip that runs nose -> hood -> glass -> roof -> tail between the left and right outlines.
+Windows, doors, lamps, grille and arches are cut into the sheets as constraint lines, so they land where they are drawn
+and no polygon is spent anywhere else. Internal units: mm, x forward, y left, z up, z = 0 on the ground.
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field
+import numpy as np
+import shapely
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import polygonize, unary_union
+
+GRID = 1e-3
+
+
+@dataclass
+class Part:
+    name: str
+    V: np.ndarray
+    F: np.ndarray
+    mat: list
+    pivot: tuple = (0.0, 0.0, 0.0)
+    parent: str | None = None
+    extras: dict = field(default_factory=dict)
+
+
+class Builder:
+    """Indexed mesh with position welding."""
+    def __init__(self):
+        self.V, self.F, self.mat, self.tag, self.key = [], [], [], [], {}
+
+    def v(self, p):
+        k = [int(np.floor(c / 0.2)) for c in p]                      # weld within 0.1 mm, across cell borders
+        for d in np.ndindex(3, 3, 3):
+            i = self.key.get((k[0] + d[0] - 1, k[1] + d[1] - 1, k[2] + d[2] - 1))
+            if i is not None and np.abs(self.V[i] - p).max() < 0.1:
+                return i
+        self.key[tuple(k)] = len(self.V)
+        self.V.append(np.asarray(p, float))
+        return len(self.V) - 1
+
+    def tri(self, a, b, c, mat, tag=None):
+        if len({a, b, c}) == 3:
+            self.F.append((a, b, c)); self.mat.append(mat); self.tag.append(tag)
+
+
+def _cdt(poly: Polygon):
+    return [np.array(t.exterior.coords)[:3] for t in shapely.constrained_delaunay_triangles(poly).geoms]
+
+
+def _ccw(t):
+    a, b, c = t
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0
+
+
+def _sheet(domain: Polygon, lines, regions):
+    """Triangulate `domain` so that all `lines` and region borders are edges. Yields (triangle, material, tag);
+    `regions` = [(polygon, material or None, tag or None)], later entries win."""
+    geo = [domain.exterior] + [LineString(l) for l in lines] + [r[0].exterior for r in regions]
+    net = unary_union([shapely.set_precision(g, GRID) for g in geo])
+    net = shapely.set_precision(net, GRID)
+    dom = domain.buffer(0.01)
+    for face in polygonize(net):
+        c = face.representative_point()
+        if not dom.contains(c):
+            continue
+        mat, tag = "paint", None
+        for poly, m, t in regions:
+            if poly.contains(c):
+                mat, tag = m or mat, t or tag
+        for t in _cdt(face):
+            yield (t if _ccw(t) else t[::-1]), mat, tag
+
+
+def _rounded(x0, x1, y0, y1, r):
+    k = 0.3 * r
+    return [(x0 + r, y0), (x1 - r, y0), (x1 - k, y0 + k), (x1, y0 + r), (x1, y1 - r), (x1 - k, y1 - k), (x1 - r, y1),
+            (x0 + r, y1), (x0 + k, y1 - k), (x0, y1 - r), (x0, y0 + r), (x0 + k, y0 + k)]
+
+
+class Cage:
+    def __init__(self, spec: dict):
+        spec = dict(spec, outline=self._cut_outline(spec["outline"], spec["sill"]))
+        self.s = spec
+        sc = spec["scale"]
+        self.sx, self.sy, self.sz, self.x0, self.gnd = sc["sx"], sc["sy"], sc["sz"], sc["x0"], sc["ground"]
+        self.E = np.array([o["e"] for o in spec["outline"]], float)
+        self.C = np.array([o["c"] for o in spec["outline"]], float)
+        self.idx = {o["n"]: i for i, o in enumerate(spec["outline"]) if "n" in o}
+        self.ye = np.array([self.half(*p) for p in self.E])
+        d = np.linalg.norm(np.diff(self.C, axis=0), axis=1)
+        self.U = np.r_[0, np.cumsum(d)]
+
+    @staticmethod
+    def _cut_outline(ol, y):
+        """Add stations where the sill line meets the outline, so both sheets share those points."""
+        out = [ol[0]]
+        for a, b in zip(ol, ol[1:]):
+            (ya, yb) = a["e"][1], b["e"][1]
+            if min(ya, yb) + 1 < y < max(ya, yb) - 1:
+                t = (y - ya) / (yb - ya)
+                mix = lambda k: [round(a[k][0] + t * (b[k][0] - a[k][0]), 3), round(a[k][1] + t * (b[k][1] - a[k][1]), 3)]
+                out.append({"e": mix("e"), "c": mix("c")})
+            out.append(b)
+        return out
+
+    # ---- drawing -> space
+    def half(self, x, y):
+        w = np.array(self.s["body_width_by_height"], float); p = np.array(self.s["plan_half_width"], float)
+        return float(np.interp(y, w[:, 0], w[:, 1]) + np.interp(x, p[:, 0], p[:, 1]) - p[:, 1].max())
+
+    def mm(self, x, v, y):
+        return np.array([(self.x0 - x) * self.sx, v * self.sy, (self.gnd - y) * self.sz])
+
+    def lift(self, u, v):
+        """Point of the centre strip -> image-space (x, v, y)."""
+        i = int(np.clip(np.searchsorted(self.U, u, side="right") - 1, 0, len(self.U) - 2))
+        t = (u - self.U[i]) / (self.U[i + 1] - self.U[i])
+        e = (1 - t) * self.E[i] + t * self.E[i + 1]
+        c = (1 - t) * self.C[i] + t * self.C[i + 1]
+        w = (1 - t) * self.ye[i] + t * self.ye[i + 1]
+        p = c + (e - c) * min(abs(v) / w, 1.0) ** 2
+        return p[0], v, p[1]
+
+    def u_at(self, a, b, y):
+        """Strip coordinate where the centre line passes height y between stations a and b."""
+        i, j = self.idx[a], self.idx[b]
+        ys = self.C[i:j + 1, 1]; us = self.U[i:j + 1]
+        o = np.argsort(ys)
+        return float(np.interp(y, ys[o], us[o]))
+
+    def width_at(self, u):
+        return float(np.interp(u, self.U, self.ye))
+
+    # ---- sheets (left half only; mirrored afterwards)
+    def _arc(self, a, grow=0.0, n=8):
+        cx, cy = a["axle"]
+        th = np.linspace(0, np.pi, n + 1)
+        p = np.c_[cx + (a["a"] + grow) * np.cos(th), cy - (a["b"] + grow) * np.sin(th)]
+        p[[0, -1], 1] = self.s["floor"]
+        return [tuple(q) for q in np.round(p, 3)]                    # rear foot -> front foot
+
+    def half_body(self):
+        s, B = self.s, Builder()
+        fl = s["floor"]
+        arches = sorted(s["arches"], key=lambda a: -a["axle"][0])    # rear arch first
+        ring = [tuple(p) for p in self.E]                            # nose bottom ... rear bottom
+        for a in arches:
+            ring += self._arc(a)
+        dom = Polygon(ring)
+        lines = [s["crease"], [(self.E[:, 0].min() - 9, s["sill"]), (self.E[:, 0].max() + 9, s["sill"])]]
+        lines = [g for l in lines for g in self._clip(l, dom)]
+        lines.append(list(LineString(s["belt"]).coords)) if s.get("belt") else None
+        reg = []
+        flares, tw = [], s.get("trim_width", 2.5)
+        for a in arches:
+            lines += self._clip(self._arc(a, a["flare"]), dom)
+            flares += [tuple(p) for p in self._arc(a)]
+        for d in s.get("doors", []):
+            reg.append((Polygon(d["outline"]), None, d["name"]))
+        recess = []
+        for g in s["side_glass"]:
+            inner = Polygon(g["outline"])
+            outer = inner.buffer(tw, join_style="mitre", mitre_limit=1.6)
+            reg += [(outer, "trim", None), (inner, "glass", None)]
+            recess += list(inner.exterior.coords)
+        up = {self._k(p): 2.5 for p in flares}
+        up.update({self._k(p): -1.5 for p in recess})
+
+        def side(p):
+            return self.mm(p[0], self.half(*p) + up.get(self._k(p), 0.0), p[1])
+
+        nodes, ax = {}, sorted(a["axle"][0] for a in arches)          # the dark sill only runs between the wheels
+        for t, m, tag in _sheet(dom, lines, reg):
+            nodes.update({self._k(p): tuple(p) for p in t})
+            if t[:, 1].mean() > s["sill"] and m == "paint" and ax[0] < t[:, 0].mean() < ax[-1]:
+                m = "underbody"
+            B.tri(*[B.v(side(p)) for p in t[::-1]], m, tag)          # image x runs backwards and y down
+
+        def refine(line):
+            """The polyline with every sheet node that lies on it."""
+            L = LineString(line)
+            near = [p for p in nodes.values() if L.distance(Point(p)) < 5e-3]
+            return sorted(near, key=lambda p: L.project(Point(p)))
+
+        # ---- wheel wells
+        wells = []
+        for a in arches:
+            arc = refine(self._arc(a))
+            out = [B.v(side(p)) for p in arc]
+            inn = [B.v(self.mm(p[0], a["depth_v"], p[1])) for p in arc]
+            for i in range(len(arc) - 1):
+                B.tri(out[i], inn[i + 1], inn[i], "underbody"); B.tri(out[i], out[i + 1], inn[i + 1], "underbody")
+            for t in _cdt(Polygon(arc)):
+                t = t[::-1] if _ccw(t) else t
+                B.tri(*[B.v(self.mm(p[0], a["depth_v"], p[1])) for p in t], "underbody")
+            wells.append((arc, a["depth_v"]))
+
+        # ---- centre strip
+        U, n = self.U, len(self.U)
+        dom = Polygon([(u, w) for u, w in zip(U, self.ye)] + [(U[-1], 0), (U[0], 0)])
+        lines = [[(U[i], 0), (U[i], self.ye[i])] for i in range(1, n - 1)]
+        lane = lambda a, b, k: lines.append([(U[i], k * self.ye[i]) for i in range(self.idx[a], self.idx[b] + 1)])
+        lane("cowl", "tail_top", 0.55)
+        lane("nose_bottom", "grille_bottom", 0.6)
+        lane("tail_bottom", "rear_bottom", 0.55)
+        reg, dent = [], {}
+
+        def pane(pts, mat, tag=None, trim=True, sink=1.5):
+            inner = Polygon(pts)
+            if trim:
+                full = Polygon(pts + [(u, -v) for u, v in pts[::-1]])  # buffer the mirrored whole so v = 0 stays open
+                reg.append((full.buffer(tw, join_style="mitre", mitre_limit=1.6), "trim", None))
+            reg.append((inner, mat, tag))
+            for p in pts:
+                if p[1] > 0:
+                    dent[self._k(p)] = sink
+
+        ws = s["windscreen"]
+        ub, ut = self.u_at("cowl", "roof_front", ws["bottom"]), self.u_at("cowl", "roof_front", ws["top"])
+        pane([(ub, 0), (ub, self.width_at(ub) - ws["inset"][0]), (ut, self.width_at(ut) - ws["inset"][1]), (ut, 0)], "glass")
+        h = s["hatch"]
+        i0, i1 = self.idx["roof_rear"], self.idx["tail_ridge"]
+        reg.append((Polygon([(U[i0] + 2, 0)] + [(U[i0] + 2, self.width_at(U[i0] + 2) - h["inset"])]
+                            + [(U[i], self.ye[i] - h["inset"]) for i in range(i0 + 1, i1 + 1)] + [(U[i1], 0)]), None, "hatch"))
+        rg = s["rear_glass"]
+        a, b = self.u_at("roof_rear", "tail_top", rg["top"]), self.u_at("roof_rear", "tail_top", rg["bottom"])
+        w0, w1, c = rg["half"][0], rg["half"][1], 5
+        pane([(a, 0), (a, w0 - c), (a + c, w0), (b - c, w1), (b, w1 - c), (b, 0)], "glass", "hatch")
+        hd = s["hood"]["half"]
+        i0, i1 = self.idx["hood_front"], self.idx["cowl"]
+        reg.append((Polygon([(U[i0], 0)] + [(U[i], hd[0]) for i in range(i0, i1)] + [(U[i1] - 2, hd[1]), (U[i1] - 2, 0)]),
+                    None, "hood"))
+        fy = lambda y: self.u_at("grille_bottom", "grille_top", y)
+        g = s["grille"]
+        reg.append((Polygon([(fy(g["y"][1]), 0), (fy(g["y"][1]), 98), (fy(g["y"][0]), 98), (fy(g["y"][0]), 0)]), "grille", None))
+        hl = s["headlamp"]
+        y0, y1 = fy(hl["y"][1]), fy(hl["y"][0])
+        lamp = _rounded(y0, y1, hl["v"][0], hl["v"][1], 5) if hl["shape"] == "rounded" else \
+            [(y0, hl["v"][0]), (y1, hl["v"][0]), (y1, hl["v"][1]), (y0, hl["v"][1])]
+        reg.append((Polygon(lamp), "headlight_lens", "light_head"))
+        ry = lambda y: self.u_at("tail_ridge", "tail_bottom", y)
+        lens = {"turn": "indicator_lens", "tail": "taillight_lens", "reverse": "reverse_lens"}
+        for t in s["tail_lamps"]:
+            q = [(ry(t["y"][0]), t["v"][0]), (ry(t["y"][1]), t["v"][0]), (ry(t["y"][1]), t["v"][1]), (ry(t["y"][0]), t["v"][1])]
+            reg.append((Polygon(q), lens[t["kind"]], "light_turn_R" if t["kind"] == "turn" else "light_tail"))
+
+        def strip(p):
+            x, v, y = self.lift(*p)
+            q = self.mm(x, v, y)
+            k = dent.get(self._k(p))
+            if k:                                                    # sink glass a little along the local normal
+                a = self.mm(*self.lift(p[0] + 1, p[1])) - self.mm(*self.lift(p[0] - 1, p[1]))
+                nrm = np.array([a[2], 0, -a[0]]); q = q - nrm / np.linalg.norm(nrm) * k * self.sz * (1 if nrm @ [0, 0, 1] >= 0 else -1)
+            return q
+
+        row0, row1 = set(), set()
+        for t, m, tag in _sheet(dom, lines, reg):
+            ids = [B.v(strip(p)) for p in t]
+            for p, i in zip(t, ids):
+                if abs(p[0] - U[0]) < 2 * GRID: row0.add((p[1], i))
+                if abs(p[0] - U[-1]) < 2 * GRID: row1.add((p[1], i))
+            B.tri(*ids[::-1], m, tag)
+
+        # ---- flat floor
+        front = [i for _, i in sorted(row0)]
+        rear = [i for _, i in sorted(row1)]
+        loop, last = rear[:], ring[len(self.E) - 1]
+        for arc, dv in wells:
+            loop += [B.v(side(p)) for p in refine([last, arc[0]])[1:-1]]
+            last = arc[-1]
+            loop += [B.v(side(arc[0])), B.v(self.mm(arc[0][0], dv, fl)), B.v(self.mm(arc[-1][0], dv, fl)), B.v(side(arc[-1]))]
+        loop += [B.v(side(p)) for p in refine([last, ring[0]])[1:-1]] + front[::-1]
+        pts = np.array([B.V[i][:2] for i in loop])
+        look = {tuple(np.round(p, 3)): i for p, i in zip(pts, loop)}
+        for t in _cdt(Polygon(np.round(pts, 3))):
+            t = t[::-1] if _ccw(t) else t                            # facing down
+            B.tri(*[look[tuple(np.round(p, 3))] for p in t], "underbody")
+        return B
+
+    @staticmethod
+    def _k(p):
+        return (round(float(p[0]), 2), round(float(p[1]), 2))
+
+    @staticmethod
+    def _clip(line, dom):
+        g = LineString(line).intersection(dom)
+        g = [g] if g.geom_type == "LineString" else [x for x in g.geoms if x.geom_type == "LineString"]
+        return [list(x.coords) for x in g if x.length > 0.05]
+
+    def body(self):
+        """Full closed body: the half plus its mirror image, welded on the centre line."""
+        H, B = self.half_body(), Builder()
+        for sg, suf in ((1, "L"), (-1, "R")):
+            m = [B.v(p * [1, sg, 1]) for p in H.V]
+            for f, mat, tag in zip(H.F, H.mat, H.tag):
+                t = tag if tag in (None, "hood", "hatch") else tag + suf if tag[-2:] in ("_F", "_R") else f"{tag}_{suf}"
+                f = [m[i] for i in f]
+                B.tri(*(f if sg > 0 else f[::-1]), mat, t)
+        return B
+
+
+# ------------------------------------------------------------------ cutting panels out of the closed body
+def _ring(F):
+    e = {(a, b) for f in F for a, b in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0]))}
+    nxt = {a: b for a, b in e if (b, a) not in e}
+    start = next(iter(nxt)); loop = [start]
+    while nxt[loop[-1]] != start:
+        loop.append(nxt[loop[-1]])
+    if len(loop) != len(nxt):
+        raise ValueError("panel outline is not a single loop")
+    return loop
+
+
+def _plate(P):
+    """Triangulate a closed 3D loop in its best-fit plane; returns index triples wound like the loop."""
+    c = P.mean(0)
+    ax = np.linalg.svd(P - c)[2][:2]
+    q = np.round((P - c) @ ax.T, 3)
+    look = {tuple(p): i for i, p in enumerate(q)}
+    area = 0.5 * np.sum(q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1])
+    out = []
+    for t in _cdt(Polygon(q)):
+        if _ccw(t) != (area > 0):
+            t = t[::-1]
+        out.append([look[tuple(p)] for p in t])
+    return out
+
+
+def split_panel(B: Builder, tag: str, thick: float, gap: float = 2.5, back="underbody", clear=5.0):
+    """Take the faces tagged `tag` out of the body as a closed slab and close the body behind it with a recess."""
+    sel = [i for i, t in enumerate(B.tag) if t == tag]
+    if not sel:
+        return None
+    F = [B.F[i] for i in sel]; M = [B.mat[i] for i in sel]
+    V = np.array(B.V)
+    N = np.zeros_like(V)
+    for f in F:
+        n = np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]])
+        for i in f: N[i] += n
+    ln = np.linalg.norm(N, axis=1); N[ln > 0] /= ln[ln > 0][:, None]
+    loop = _ring(F)
+    R, RN = V[loop], N[loop]
+    # body side: walls + plate
+    keep = [i for i in range(len(B.F)) if B.tag[i] != tag]
+    B.F, B.mat, B.tag = [B.F[i] for i in keep], [B.mat[i] for i in keep], [B.tag[i] for i in keep]
+    base = len(B.V)
+    B.V += list(R - RN * (thick + clear))                             # not welded: neighbouring recesses stay separate
+    n = len(loop)
+    for i in range(n):
+        j = (i + 1) % n
+        B.tri(loop[i], loop[j], base + j, back); B.tri(loop[i], base + j, base + i, back)
+    for t in _plate(R - RN * (thick + clear)):
+        B.tri(*[base + i for i in t], back)
+    # the slab itself, pulled in a little so a shut line shows
+    used = sorted({i for f in F for i in f}); mp = {i: k for k, i in enumerate(used)}
+    P = V[used].copy()
+    T = np.roll(R, -1, 0) - np.roll(R, 1, 0)
+    inw = np.cross(RN, T); inw /= np.linalg.norm(inw, axis=1)[:, None]
+    for k, i in enumerate(loop):
+        P[mp[i]] += inw[k] * gap
+    front = P[[mp[i] for i in loop]]
+    m = len(P)
+    P = np.vstack([P, front - RN * thick])
+    G = [[mp[i] for i in f] for f in F]
+    for i in range(n):
+        j = (i + 1) % n
+        a, b = mp[loop[i]], mp[loop[j]]
+        G += [[a, m + i, m + j], [a, m + j, b]]; M += [back, back]
+    for t in _plate(front - RN * thick):
+        G.append([m + i for i in t[::-1]]); M.append(back)
+    return P, np.array(G), M, loop
+
+
+# ------------------------------------------------------------------ simple closed solids
+def hexa(p0, p1, taper=1.0):
+    """Box between two corners; `taper` scales the +x face about its centre."""
+    lo, hi = np.minimum(p0, p1).astype(float), np.maximum(p0, p1).astype(float)
+    V = np.array([[(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
+    c = (lo + hi) / 2
+    V[4:, 1:] = c[1:] + (V[4:, 1:] - c[1:]) * taper
+    F = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    return V, np.array(F)
+
+
+def sweep(sections):
+    """Closed solid through equally sized closed sections (k x n x 3), capped at both ends."""
+    S = np.asarray(sections, float); k, n = S.shape[:2]
+    F = []
+    for a in range(k - 1):
+        for i in range(n):
+            j = (i + 1) % n
+            F += [(a * n + i, a * n + j, a * n + n + j), (a * n + i, a * n + n + j, a * n + n + i)]
+    F += [[i for i in t[::-1]] for t in _plate(S[0])] + [[(k - 1) * n + i for i in t] for t in _plate(S[-1])]
+    return orient(S.reshape(-1, 3), np.array(F))
+
+
+def orient(V, F):
+    vol = np.einsum("ij,ij->i", V[F[:, 0]], np.cross(V[F[:, 1]], V[F[:, 2]])).sum()
+    return V, (F if vol > 0 else F[:, ::-1])
+
+
+def merge(*solids):
+    V, F, M, o = [], [], [], 0
+    for v, f, m in solids:
+        V.append(v); F.append(np.asarray(f) + o); M += m if isinstance(m, list) else [m] * len(f); o += len(v)
+    return np.vstack(V), np.vstack(F), M
+
+
+def wheel(R, rim, w, seg=18):
+    """One closed lathe: tyre with shoulders, dished rim and hub. The outer face looks to +y."""
+    h = w / 2
+    prof = [(0, .30 * h, "rim"), (.26 * R, .30 * h, "rim"), (.30 * R, .05 * h, "rim_dark"), (rim * .86, .30 * h, "rim"), (rim, .86 * h, "tire"),
+            (.93 * R, h, "tire"), (R, .72 * h, "tire"), (R, -.72 * h, "tire"), (.93 * R, -h, "tire"), (rim, -.8 * h, "underbody"), (0, -.5 * h, None)]
+    V, F, M = [], [], []
+    rows = []
+    for r, y, _ in prof:
+        if r == 0:
+            rows.append([len(V)] * seg); V.append((0, y, 0)); continue
+        rows.append(list(range(len(V), len(V) + seg)))
+        V += [(r * np.sin(2 * np.pi * i / seg), y, r * np.cos(2 * np.pi * i / seg)) for i in range(seg)]
+    for a in range(len(prof) - 1):
+        for i in range(seg):
+            j = (i + 1) % seg
+            for t in ((rows[a][i], rows[a + 1][i], rows[a + 1][j]), (rows[a][i], rows[a + 1][j], rows[a][j])):
+                if len(set(t)) == 3:
+                    F.append(t); M.append(prof[a][2])
+    V, F = orient(np.array(V, float), np.array(F))
+    return V, F, M
+
+
+# ------------------------------------------------------------------ assembly
+def build(spec: dict) -> list[Part]:
+    c = Cage(spec); s = spec
+    B = c.body()
+    parts: list[Part] = []
+    P = lambda *a, **k: parts.append(Part(*a, **k))
+
+    def panel(tag, thick, hinge=None, **ex):
+        r = split_panel(B, tag, thick, gap=1.0 if tag.startswith("light") else 3.0)
+        if r is None:
+            return
+        V, F, M, _ = r
+        pv = hinge(V) if hinge else V.mean(0)
+        P(tag, V, F, M, tuple(pv), None, ex)
+
+    for d in s.get("doors", []):
+        front = d["name"].endswith("F")
+        for sd, sg in (("L", 1), ("R", -1)):
+            def hinge(V, sg=sg):
+                k = V[:, 0] > V[:, 0].max() - 60
+                return np.array([V[:, 0].max(), sg * np.abs(V[k, 1]).max(), V[:, 2].min() + 200])
+            panel(d["name"] + sd, 40, hinge, kind="door", hinge_axis=[0, 1, 0])
+    panel("hood", 22, lambda V: np.array([V[:, 0].min(), 0, V[V[:, 0] < V[:, 0].min() + 30][:, 2].max()]), kind="hood", hinge_axis=[1, 0, 0])
+    panel("hatch", 28, lambda V: np.array([V[V[:, 2] > V[:, 2].max() - 15][:, 0].max(), 0, V[:, 2].max()]), kind="hatch", hinge_axis=[1, 0, 0])
+    for t in ("light_head_L", "light_head_R", "light_tail_L", "light_tail_R", "light_turn_RL", "light_turn_RR"):
+        panel(t, 14, kind="light")
+    P("body", np.array(B.V), np.array(B.F), B.mat)
+
+    # ---- grille slats and bars follow the bowed nose
+    g = s["grille"]; fy = lambda y: c.u_at("grille_bottom", "grille_top", y)
+    def bar(vs, ya, yb, out):
+        sec = []
+        for v in vs:
+            a, b = c.mm(*c.lift(fy(ya), v)), c.mm(*c.lift(fy(yb), v))
+            o = np.array([out, 0, 0.])
+            sec.append([a - o, b - o, b + o, a + o])
+        return (*sweep(sec), "slat")
+    solids = [bar((-g["v"], -g["v"] / 2, 0, g["v"] / 2, g["v"]), y - .9, y + .9, 9) for y in g["slats"]]
+    solids += [bar((k * b - .9, k * b + .9), g["y"][0] + 1, g["y"][1] - 1, 11) for b in g["bars"] for k in (-1, 1)]
+    P("grille_slats", *merge(*solids), parent="body")
+
+    # ---- bumpers: a two-step section swept round the corners
+    for end, nm in (("front", "bumper_front"), ("rear", "bumper_rear")):
+        b = s[nm]; y0, y1 = b["y"]; sg = 1 if end == "front" else -1
+        path = np.array([(x, -v) for v, x in b["path"][:0:-1]] + [(x, v) for v, x in b["path"]], float)
+        d = np.gradient(path, axis=0)
+        nrm = np.c_[-d[:, 1], d[:, 0]]; nrm /= np.linalg.norm(nrm, axis=1)[:, None]
+        cen = np.array([366., 0]); nrm *= np.sign(np.einsum("ij,ij->i", nrm, path - cen))[:, None]
+        h = y1 - y0
+        prof = [(-7, y0), (-1, y0), (0, y0 + .08 * h), (0, y0 + .45 * h), (-1.6, y0 + .52 * h), (-1.6, y0 + .92 * h), (-3, y1), (-7, y1)]
+        sec = [[c.mm(p[0] + n[0] * o, p[1] + n[1] * o, y) for o, y in prof] for p, n in zip(path, nrm)]
+        V, F = sweep(sec)
+        P(nm, V, F, ["bumper"] * len(F))
+
+    ft = s["front_turn"]; pth = np.array(s["bumper_front"]["path"], float)
+    for sd, sg in (("L", 1), ("R", -1)):
+        sec = []
+        for v in np.linspace(*ft["v"], 2):
+            x = np.interp(v, pth[:, 0], pth[:, 1])
+            sec.append([c.mm(x + dx, sg * v, y) for dx, y in ((3, ft["y"][0]), (.6, ft["y"][0]), (.6, ft["y"][1]), (3, ft["y"][1]))])
+        V, F = sweep(sec)
+        P(f"light_turn_F{sd}", V, F, ["indicator_lens"] * len(F), tuple(V.mean(0)), extras=dict(kind="light"))
+    fp = s["front_plate"]
+    V, F = hexa(c.mm(fp["x"] + 3, -fp["v"], fp["y"][1]), c.mm(fp["x"], fp["v"], fp["y"][0])); P("plate_front", V, F, ["plate"] * 12)
+    rp = s["rear_plate"]; ry = lambda y: c.u_at("tail_ridge", "tail_bottom", y)
+    sec = [[c.mm(*(np.array(c.lift(ry(y), v)) + [o, 0, 0])) for y, o in ((rp["y"][0], -1), (rp["y"][0], 1.2), (rp["y"][1], 1.2), (rp["y"][1], -1))] for v in (-rp["v"], rp["v"])]
+    V, F = sweep(sec); P("plate_rear", V, F, ["plate"] * len(F))
+
+    # ---- side details
+    for sd, sg in (("L", 1), ("R", -1)):
+        def slab(quad, out, mat):
+            """Thin closed plate lying on the body side; `quad` in side-view pixels."""
+            o = [c.mm(x, sg * (c.half(x, y) + out), y) for x, y in quad]
+            i = [c.mm(x, sg * (c.half(x, y) - 1), y) for x, y in quad]
+            V = np.array(o + i); n = len(quad)
+            F = [list(t) for t in _plate(np.array(o))] + [[n + k for k in t[::-1]] for t in _plate(np.array(o))]
+            for a in range(n):
+                b = (a + 1) % n; F += [[b, a, n + a], [b, n + a, n + b]]
+            return (*orient(V, np.array(F)), mat)
+        rs = s.get("rub_strip")
+        if rs:
+            (xa, ya0), (_, ya1) = rs["front"]; (xb, yb0), (xb1, yb1) = rs["rear"]
+            top = lambda x: np.interp(x, [xa, xb], [ya0, yb0]); bot = lambda x: np.interp(x, [xa, xb], [ya1, yb1])
+            cuts = [xa]
+            for d in s.get("doors", []):
+                xs = [p[0] for p in d["outline"] if p[1] > 190]; cuts += [min(xs) + 0.2, max(xs)]
+            cuts += [xb]
+            for k in range(len(cuts) - 1):
+                x0, x1 = cuts[k] + .5, cuts[k + 1] - .5
+                door = s["doors"][k // 2]["name"] + sd if k % 2 else None
+                V, F, m = slab([(x0, top(x0)), (x0, bot(x0)), (x1, bot(x1)), (x1, top(x1))], 1.3, "trim")
+                P(f"rub_strip_{k}{sd}", V, F, [m] * len(F), parent=door)
+        hd = s.get("handle")
+        if hd:
+            (x0, x1), (y0, y1) = hd["x"], hd["y"]
+            V, F, m = slab([(x0, y0), (x0, y1), (x1, y1), (x1, y0)], 1.8, "trim")
+            P(f"handle_{sd}", V, F, [m] * len(F), parent=s["doors"][0]["name"] + sd)
+        rp_ = s.get("repeater")
+        if rp_:
+            (x0, x1), (y0, y1) = rp_["x"], rp_["y"]
+            V, F, m = slab([(x0, y0), (x0, y1), (x1, y1), (x1, y0)], 1.2, "indicator_lens")
+            P(f"light_turn_side_{sd}", V, F, [m] * len(F))
+        mi = s["mirror"]; (v0, v1), (y0, y1), (x0, x1) = mi["housing_v"], mi["housing_y"], mi["x"]
+        xm = (x0 + x1) / 2
+        V, F = hexa(c.mm(x1, sg * v0, y1), c.mm(x0, sg * v1, y0), 0.78); MM = ["trim"] * 12
+        MM[0] = MM[1] = "mirror"                                      # the rear-facing (-x) face is the glass
+        bx, by = mi["base"]; hb = c.half(bx, by) - 1
+        arm = sweep([[c.mm(bx + dx, sg * hb, by + dy) for dx, dy in ((-3, -2.5), (3, -2.5), (3, 3), (-3, 3))],
+                     [c.mm(xm + dx, sg * (v0 + 4), y1 - 1.5 + dy) for dx, dy in ((-2, -2), (2, -2), (2, 1), (-2, 1))]])
+        VV, FF, M = merge((V, F, MM), (*arm, "trim"))
+        P(f"mirror_{sd}", VV, FF, M, tuple(c.mm(bx, sg * hb, by)), parent=s["doors"][0]["name"] + sd if s.get("doors") else None, extras=dict(kind="mirror", hinge_axis=[0, 1, 0]))
+        w = s["wheel"]
+        for a in s["arches"]:
+            V, F, M = wheel(w["radius"] * c.sz, w["rim"] * c.sz, w["width"] * c.sy)
+            if sg < 0:
+                V = V * [1, -1, 1]; F = F[:, ::-1]
+            hub = np.array([(c.x0 - a["axle"][0]) * c.sx, sg * w["track_v"][0 if a["end"] == "F" else 1] * c.sy, w["radius"] * c.sz])
+            P(f"wheel_{a['end']}{sd}", V + hub, F, M, tuple(hub), extras=dict(
+                kind="wheel", radius=round(w["radius"] * c.sz / 1000, 4), width=round(w["width"] * c.sy / 1000, 4), spin_axis=[1, 0, 0],
+                steer_axis=[0, 1, 0] if a["end"] == "F" else None, suspension_axis=[0, 1, 0], suspension_travel=[-0.08, 0.06]))
+    hv = s.get("hood_vent")
+    if hv:
+        (x0, x1), (va, vb) = hv["x"], hv["v"]
+        i0, i1 = c.idx["hood_front"], c.idx["cowl"]
+        ux = lambda x: float(np.interp(x, c.C[i0:i1 + 1, 0], c.U[i0:i1 + 1]))
+        sec = []
+        for v in (va, vb):
+            a, b, m = (np.array(c.lift(ux(x), v)) for x in (x0, x1, x0 + 6))
+            sec.append([c.mm(*(a + [0, 0, 1])), c.mm(*(b + [0, 0, 1])), c.mm(*(m - [0, 0, 3.5]))])
+        V, F = sweep(sec); P("hood_vent", V, F, ["trim"] * len(F), parent="hood")
+    return parts
+
+
+def check(p: Part) -> dict:
+    """Closed = every edge is used exactly twice, once in each direction."""
+    from collections import Counter
+    e = Counter((int(a), int(b)) for f in p.F for a, b in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])))
+    ok = all(n == 1 and e.get((b, a), 0) == 1 for (a, b), n in e.items())
+    vol = np.einsum("ij,ij->i", p.V[p.F[:, 0]], np.cross(p.V[p.F[:, 1]], p.V[p.F[:, 2]])).sum() / 6
+    return dict(triangles=len(p.F), closed=bool(ok), outward=bool(vol > 0))

@@ -1,9 +1,8 @@
 """Batch entry point:  python fit.py --input input --output output
 
-Converts every drawing in INPUT that has no matching <name>.glb in OUTPUT yet.
-Per-drawing settings come from an optional sidecar next to the image, <name>.json:
-    {"length_mm": 3490, "nose": "left", "width_mm": 1542, "height_mm": 1390, "layout": {"side": [x,y,w,h], ...}}
-Without a sidecar the length falls back to --default-length-mm (the real length is printed on the drawing).
+Converts every drawing in INPUT that has no matching <name>.glb in OUTPUT yet (--force rebuilds all).
+Landmarks are looked up as input/<name>.landmarks.json, then specs/<name>.json. Without them they are estimated from
+the drawing, using the optional sidecar input/<name>.json: {"length_mm": 3490, "nose": "left", "layout": {...}}.
 """
 import argparse
 import json
@@ -32,15 +31,17 @@ def main(argv=None):
         if os.path.exists(os.path.join(a.output, stem + ".glb")) and not a.force:
             print(f"skip   {f} (already converted)")
             continue
+        here = os.path.dirname(os.path.abspath(__file__))
+        marks = [m for m in (os.path.join(a.input, stem + ".landmarks.json"), os.path.join(here, "specs", stem + ".json")) if os.path.exists(m)]
         side = os.path.join(a.input, stem + ".json")
         cfg = json.load(open(side, encoding="utf-8")) if os.path.exists(side) else {}
-        if "length_mm" not in cfg:
-            print(f"warn   {f}: no {stem}.json with length_mm, assuming {a.default_length_mm:g} mm")
-        args = [os.path.join(a.input, f), "--length-mm", str(cfg.get("length_mm", a.default_length_mm)),
-                "--nose", cfg.get("nose", "left"), "-o", a.output, "--name", stem]
-        for key, flag in (("width_mm", "--width-mm"), ("height_mm", "--height-mm")):
-            if key in cfg:
-                args += [flag, str(cfg[key])]
+        args = [os.path.join(a.input, f), "-o", a.output, "--name", stem]
+        if marks:
+            args += ["--landmarks", marks[0]]
+        else:
+            if "length_mm" not in cfg:
+                print(f"warn   {f}: no {stem}.json with length_mm, assuming {a.default_length_mm:g} mm")
+            args += ["--length-mm", str(cfg.get("length_mm", a.default_length_mm)), "--nose", cfg.get("nose", "left")]
         tmp = None
         if "layout" in cfg:
             tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)

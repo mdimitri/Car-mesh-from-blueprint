@@ -1,60 +1,56 @@
-"""Tiny software renderer (painter's algorithm) for a 4-up preview of the generated scene."""
+"""Small z-buffered software renderer: shaded preview sheets and orthographic views for checking against the drawing."""
+from __future__ import annotations
 import cv2
 import numpy as np
+from .gltf import MATERIALS, corners
 
 
-def render(scene, path, size=520):
-    geoms = []
-    for name in scene.graph.nodes_geometry:
-        T, gname = scene.graph[name]
-        g = scene.geometry[gname]
-        V = (np.c_[g.vertices, np.ones(len(g.vertices))] @ T.T)[:, :3]
-        col = np.array(g.visual.material.baseColorFactor[:3], float) / 255
-        geoms.append((V, g.faces, col))
-    allv = np.vstack([g[0] for g in geoms])
-    c, ext = (allv.max(0) + allv.min(0)) / 2, (allv.max(0) - allv.min(0)).max()
-    light = np.array([0.4, 0.8, 0.5]); light /= np.linalg.norm(light)
-    views = {"3/4": (35, -30), "side": (0, -90), "top": (89.9, -90), "front": (0, 0)}   # (elevation, azimuth) deg
-    tiles = []
-    for label, (el, az) in views.items():
-        a, e = np.radians(az), np.radians(el)
-        Rz = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
-        Rx = np.array([[1, 0, 0], [0, np.cos(e), -np.sin(e)], [0, np.sin(e), np.cos(e)]])
-        R = Rx @ Rz
-        tris = []
-        for V, F, col in geoms:
-            P = (V - c) @ R.T
-            for f in F:
-                t = P[f]
-                n = np.cross(t[1] - t[0], t[2] - t[0]); nn = np.linalg.norm(n)
-                if nn < 1e-12 or n[2] <= 0:
-                    continue
-                n /= nn
-                sh = 0.35 + 0.65 * max(0.0, float(n @ (R @ light)))
-                tris.append((t[:, 2].mean(), t, col * sh))
-        img = np.full((size, size, 3), 245, np.uint8)
-        zb = np.full((size, size), -1e9)
-        k = 0.85 * size / ext
-        for _, t, col in tris:
-            p = np.c_[size / 2 + t[:, 0] * k, size / 2 - t[:, 1] * k]
-            x0, y0 = np.floor(p.min(0)).astype(int); x1, y1 = np.ceil(p.max(0)).astype(int)
-            x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, size - 1), min(y1, size - 1)
-            if x1 < x0 or y1 < y0:
+def camera(az, el):
+    """Rows = right, up, toward-viewer, for a viewer at azimuth `az` (0 = front, 90 = the car's left) and elevation `el`."""
+    a, e = np.radians(az), np.radians(el)
+    to = np.array([np.cos(a) * np.cos(e), np.sin(a) * np.cos(e), np.sin(e)])
+    right = np.array([-np.sin(a), np.cos(a), 0]); up = np.cross(to, right)
+    return np.array([right, up, to])
+
+
+def render(parts, az, el, w=900, h=520, scale=None, centre=None, ss=2, wire=False, bg=236, offsets=None):
+    W, H = w * ss, h * ss
+    R = camera(az, el)
+    allv = np.vstack([p.V for p in parts]); c = (allv.max(0) + allv.min(0)) / 2 if centre is None else np.asarray(centre, float)
+    if scale is None:
+        q = (allv - c) @ R.T
+        scale = .92 * min(w / np.ptp(q[:, 0]), h / np.ptp(q[:, 1])); c = c + R[:2].T @ ((q.max(0) + q.min(0)) / 2)[:2]
+    k = scale * ss
+    img = np.full((H, W, 3), bg, np.uint8); zb = np.full((H, W), -1e9)
+    L = R.T @ (np.array([-.45, .75, .6]) / np.linalg.norm([-.45, .75, .6])); hv = L + R[2]; hv /= np.linalg.norm(hv)
+    for p in parts:
+        T, N, _ = corners(p)
+        if offsets and p.name in offsets: T = offsets[p.name](T)
+        Q = (T - c) @ R.T
+        for t, n, m in zip(Q, N, p.mat):
+            x = W / 2 + t[:, 0] * k; y = H / 2 - t[:, 1] * k
+            x0, x1 = max(int(x.min()), 0), min(int(x.max()) + 1, W - 1); y0, y1 = max(int(y.min()), 0), min(int(y.max()) + 1, H - 1)
+            d = (y[1] - y[2]) * (x[0] - x[2]) + (x[2] - x[1]) * (y[0] - y[2])
+            if x1 < x0 or y1 < y0 or d >= -1e-9:                      # culls back faces like an engine does
                 continue
-            d = (p[1, 1] - p[2, 1]) * (p[0, 0] - p[2, 0]) + (p[2, 0] - p[1, 0]) * (p[0, 1] - p[2, 1])
-            if abs(d) < 1e-9:
-                continue
-            gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
-            l0 = ((p[1, 1] - p[2, 1]) * (gx - p[2, 0]) + (p[2, 0] - p[1, 0]) * (gy - p[2, 1])) / d
-            l1 = ((p[2, 1] - p[0, 1]) * (gx - p[2, 0]) + (p[0, 0] - p[2, 0]) * (gy - p[2, 1])) / d
-            l2 = 1 - l0 - l1
-            inside = (l0 >= -0.01) & (l1 >= -0.01) & (l2 >= -0.01)
-            depth = l0 * t[0, 2] + l1 * t[1, 2] + l2 * t[2, 2]
-            sub = zb[y0:y1 + 1, x0:x1 + 1]
-            m = inside & (depth > sub)
-            sub[m] = depth[m]
-            img[y0:y1 + 1, x0:x1 + 1][m] = (np.clip(col, 0, 1)[::-1] * 255).astype(np.uint8)
-        # outlines of creases are skipped on purpose: the shaded render shows true surface relationships
-        cv2.putText(img, label, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 1)
-        tiles.append(img)
-    cv2.imwrite(path, np.vstack([np.hstack(tiles[:2]), np.hstack(tiles[2:])]))
+            gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + .5, np.arange(y0, y1 + 1) + .5)
+            a = ((y[1] - y[2]) * (gx - x[2]) + (x[2] - x[1]) * (gy - y[2])) / d
+            b = ((y[2] - y[0]) * (gx - x[2]) + (x[0] - x[2]) * (gy - y[2])) / d
+            g = 1 - a - b
+            z = a * t[0, 2] + b * t[1, 2] + g * t[2, 2]
+            sub = zb[y0:y1 + 1, x0:x1 + 1]; ok = (a >= -1e-6) & (b >= -1e-6) & (g >= -1e-6) & (z > sub)
+            if not ok.any(): continue
+            sub[ok] = z[ok]
+            nn = a[ok, None] * n[0] + b[ok, None] * n[1] + g[ok, None] * n[2]; nn /= np.linalg.norm(nn, axis=1)[:, None] + 1e-9
+            col, me, ro, _e = MATERIALS[m]
+            lin = np.array(col) * (.38 + .22 * nn[:, 2:3] + .85 * np.clip(nn @ L, 0, 1)[:, None]) + (1 - ro) * .45 * (np.clip(nn @ hv, 0, 1) ** 40)[:, None]
+            if wire:
+                e = np.minimum(np.minimum(a[ok] * abs(d) / np.hypot(x[1] - x[2], y[1] - y[2]), b[ok] * abs(d) / np.hypot(x[0] - x[2], y[0] - y[2])), g[ok] * abs(d) / np.hypot(x[0] - x[1], y[0] - y[1]))
+                lin[e < .55 * ss] = (.8, .8, .8)
+            img[y0:y1 + 1, x0:x1 + 1][ok] = (np.clip(lin, 0, 1) ** (1 / 2.2) * 255)[:, ::-1]
+    return cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
+
+
+def sheet(parts, path):
+    v = [render(parts, 38, 16), render(parts, 142, 16), render(parts, 90, 0), render(parts, 38, 16, wire=True)]
+    cv2.imwrite(path, np.vstack([np.hstack(v[:2]), np.hstack(v[2:])]))
