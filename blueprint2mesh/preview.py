@@ -13,7 +13,7 @@ def camera(az, el):
     return np.array([right, up, to])
 
 
-def render(parts, az, el, w=900, h=520, scale=None, centre=None, ss=2, wire=False, bg=236, offsets=None):
+def render(parts, az, el, w=900, h=520, scale=None, centre=None, ss=2, wire=False, bg=236, offsets=None, paint=None):
     W, H = w * ss, h * ss
     R = camera(az, el)
     allv = np.vstack([p.V for p in parts]); c = (allv.max(0) + allv.min(0)) / 2 if centre is None else np.asarray(centre, float)
@@ -23,7 +23,7 @@ def render(parts, az, el, w=900, h=520, scale=None, centre=None, ss=2, wire=Fals
     k = scale * ss
     img = np.full((H, W, 3), bg, np.uint8); zb = np.full((H, W), -1e9)
     L = R.T @ (np.array([-.45, .75, .6]) / np.linalg.norm([-.45, .75, .6])); hv = L + R[2]; hv /= np.linalg.norm(hv)
-    for p in parts:
+    for p in sorted(parts, key=lambda p: len(MATERIALS[p.mat[0]][0])):    # see-through parts last
         T, N, _ = corners(p)
         if offsets and p.name in offsets: T = offsets[p.name](T)
         Q = (T - c) @ R.T
@@ -40,14 +40,15 @@ def render(parts, az, el, w=900, h=520, scale=None, centre=None, ss=2, wire=Fals
             z = a * t[0, 2] + b * t[1, 2] + g * t[2, 2]
             sub = zb[y0:y1 + 1, x0:x1 + 1]; ok = (a >= -1e-6) & (b >= -1e-6) & (g >= -1e-6) & (z > sub)
             if not ok.any(): continue
-            sub[ok] = z[ok]
+            col, me, ro, _e = MATERIALS[m]; al = col[3] if len(col) == 4 else 1; col = col[:3]
+            if al == 1: sub[ok] = z[ok]
             nn = a[ok, None] * n[0] + b[ok, None] * n[1] + g[ok, None] * n[2]; nn /= np.linalg.norm(nn, axis=1)[:, None] + 1e-9
-            col, me, ro, _e = MATERIALS[m]
             lin = np.array(col) * (.38 + .22 * nn[:, 2:3] + .85 * np.clip(nn @ L, 0, 1)[:, None]) + (1 - ro) * .45 * (np.clip(nn @ hv, 0, 1) ** 40)[:, None]
             if wire:
                 e = np.minimum(np.minimum(a[ok] * abs(d) / np.hypot(x[1] - x[2], y[1] - y[2]), b[ok] * abs(d) / np.hypot(x[0] - x[2], y[0] - y[2])), g[ok] * abs(d) / np.hypot(x[0] - x[1], y[0] - y[1]))
                 lin[e < .55 * ss] = (.8, .8, .8)
-            img[y0:y1 + 1, x0:x1 + 1][ok] = (np.clip(lin, 0, 1) ** (1 / 2.2) * 255)[:, ::-1]
+            new = (np.clip(lin, 0, 1) ** (1 / 2.2) * 255)[:, ::-1]
+            img[y0:y1 + 1, x0:x1 + 1][ok] = new if al == 1 else al * new + (1 - al) * img[y0:y1 + 1, x0:x1 + 1][ok]
     return cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
 
 

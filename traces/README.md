@@ -1,0 +1,19 @@
+# Short traces
+
+One file per drawing, named like the drawing. All lengths are centimetres: x from the nose, z above the ground, v from the centre line.
+The program measures the outline, widths, wheels and plan shape from the drawing; the trace adds what a program cannot tell apart.
+
+| key | meaning |
+|---|---|
+| `L`, `nose`, `swap`, `box` | real length, nose left/right, front/rear swapped, view boxes `[x, y, w, h]` in pixels of the 1024-wide sheet |
+| `wh`, `r`, `gd`, `kf`, `cx`, `fb` | corrections: wheels `[x, radius]`, tyre radius, ground line, scale and centre of the end views |
+| `E`, `C` | where the side turns into hood, glass and roof (hood front, cowl, roof front, roof rear, glass base on sedans, tail top); x of the same points on the centre line |
+| `top`, `nz`, `tz`, `w`, `p`, `W` | corrections of roof line, nose, tail, half width by height, half width by length, full width |
+| `g`, `d`, `dn` | side windows; door edges (x at the belt, x at the sill); door names |
+| `H`, `T`, `FG`, `R`, `RT`, `RR` | head, turn, fog, tail, rear turn and reverse lamps: `[v, z, radius]`, `[v0, v1, z0, z1]`, or `[v, v, z0, z1, z0, z1, x0, x1]` when it runs round the corner |
+| `ht`, `rt`, `rr` | the turn or reverse cell inside a lamp: `["outer", v]`, `["above", z]`, `["below", z]` |
+| `G`, `Gs`, `P`, `PR`, `BF`, `BR` | grille, slats, dark openings front and rear, bumpers |
+| `ws`, `rg`, `hh`, `ld`, `lz`, `lid`, `bed` | windscreen, rear glass, hood width, lid width and lower edge, no lid, pick-up bed `[wall, depth]` |
+| `rs`, `rl`, `mi`, `hd`, `rp`, `sp`, `pf`, `pr` | rub strip, roof rail, mirror, handles, side repeater, spoiler, plates |
+| `tu`, `bx`, `ex`, `FL`, `RL` | extra tubes, boxes, profiles, raised lines on nose and tail |
+| `f`, `s`, `ar`, `k`, `ri`, `tw`, `col` | floor, sill, wheel arches, spokes, rim, tyre width, paint |

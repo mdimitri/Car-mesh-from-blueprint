@@ -3,6 +3,7 @@
 Converts every drawing in INPUT that has no matching <name>.glb in OUTPUT yet (--force rebuilds all).
 Landmarks are looked up as input/<name>.landmarks.json, then specs/<name>.json. Without them they are estimated from
 the drawing, using the optional sidecar input/<name>.json: {"length_mm": 3490, "nose": "left", "layout": {...}}.
+Drawings in INPUT/auto are converted when traces/<name>.json exists (see traces/README.md).
 """
 import argparse
 import json
@@ -24,7 +25,8 @@ def main(argv=None):
     from blueprint2mesh.cli import main as run
 
     os.makedirs(a.output, exist_ok=True)
-    todo = sorted(f for f in os.listdir(a.input) if os.path.splitext(f)[1].lower() in IMAGE_EXT)
+    traced = {os.path.splitext(f)[0] for f in os.listdir(t)} if os.path.isdir(t := os.path.join(os.path.dirname(os.path.abspath(__file__)), "traces")) else set()
+    todo = sorted(f for f in os.listdir(a.input) if os.path.splitext(f)[1].lower() in IMAGE_EXT and os.path.splitext(f)[0] not in traced)
     failed = 0
     for f in todo:
         stem = os.path.splitext(f)[0]
@@ -59,6 +61,17 @@ def main(argv=None):
         finally:
             if tmp:
                 os.unlink(tmp.name)
+    # drawings with a short trace, in INPUT itself or in INPUT/auto
+    here = os.path.dirname(os.path.abspath(__file__))
+    for folder in (a.input, os.path.join(a.input, "auto")):
+        for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            stem, ext = os.path.splitext(f); mark = os.path.join(here, "traces", stem + ".json"); out = os.path.join(a.output, stem + ".glb")
+            if ext.lower() not in IMAGE_EXT or not os.path.exists(mark) or os.path.exists(out) and not a.force: continue
+            from blueprint2mesh.trace import convert
+            print(f"trace  {f}")
+            try: bad = convert(os.path.join(folder, f), json.load(open(mark, encoding="utf-8")), out)
+            except Exception as e: bad = [str(e)]
+            if bad: failed += 1; print(f"FAILED {f}: {bad}", file=sys.stderr)
     print(f"done: {len(todo)} drawing(s), {failed} failed")
     return 1 if failed else 0
 

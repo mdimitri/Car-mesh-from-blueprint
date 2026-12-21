@@ -1,0 +1,248 @@
+"""Short trace (centimetres, see traces/README.md) + measured silhouettes -> full landmark spec for cage.py."""
+from __future__ import annotations
+import numpy as np
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import unary_union
+from .autotrace import json_safe
+from .measure import bulge, measure, med, simplify, straighten
+
+
+def _items(q, end, mat, tag):
+    if isinstance(q, dict):
+        d = dict(end=end, shape="poly", points=[[v, -z] for v, z in q["p"]], y=[-max(z for _, z in q["p"]), -min(z for _, z in q["p"])], v=[0, 0])
+    elif len(q) == 3: d = dict(end=end, shape="round", center=[q[0], -q[1]], r=q[2], y=[-q[1] - q[2], -q[1] + q[2]], v=[0, 0])
+    elif len(q) == 4: d = dict(end=end, v=[q[0], q[1]], y=[-q[2], -q[3]])
+    elif len(q) == 5: d = dict(end=end, v=[q[0], q[0]], y=[-q[1], -q[2]], wrap=[q[3], q[4]])
+    else: d = dict(end=end, v=[q[0], q[1]], inner_y=[-q[2], -q[3]], y=[-q[4], -q[5]], wrap=[q[6], q[7]], **(dict(wrap_y=[-q[8], -q[9]]) if len(q) > 8 else {}))
+    return dict(d, mat=mat, tag=tag)
+
+
+def build_spec(t: dict, g) -> dict:
+    st = straighten(g, t); m = measure(st, t); L, H, W = t["L"], st["H"], m["W"]
+    xs, top = m["xs"].astype(float), m["top"]
+    if t.get("top"):                                                  # corrections of the roof line, e.g. to leave out a roof rack
+        for x0, z0, x1, z1 in t["top"]:
+            k = (xs >= x0) & (xs <= x1); top[k] = np.interp(xs[k], [x0, x1], [z0, z1])
+    T = lambda x: float(np.interp(x, xs, top))
+    wh = [tuple(w) for w in t.get("wh", st["wheels"])]; (x1, r1), (x2, r2) = wh[0], wh[-1]
+    floor = t.get("f", round(.68 * r1)); sill = t.get("s", floor + 1.6)
+    ar = t.get("ar", [r1 + 4.5, r2 + 4.5]); ar = ar if isinstance(ar, list) else [ar, ar]; fl = t.get("fl", 1.6)
+    ab = lambda a: a if isinstance(a, list) else [a - (.0 if fl < 2 else 1), a]
+    arches = [dict(axle=[x, -r], a=ab(a)[0], b=ab(a)[1], flare=fl, depth_v=0, end=e) for (x, r), a, e in ((wh[0], ar[0], "F"), (wh[-1], ar[1], "R"))]
+    ar = [ab(a)[0] for a in ar]
+    if len(wh) > 2: arches.insert(1, dict(arches[1], axle=[wh[1][0], -wh[1][1]], end="M"))
+    # ---- outline: E = where the side turns into hood, glass and roof; C = centre line
+    E, C = [np.array(p, float) for p in t["E"]], list(t["C"]); sedan = len(E) == 6
+    names = ["hood_front", "cowl", "roof_front", "roof_rear"] + (["glass_base"] if sedan else []) + ["tail_top"]
+    pl = m["plan"]; pm = pl.max()
+    bow = lambda s: next((i for i in range(5, 60) if s[i] >= t.get("bk", .86) * pm), 25)
+    bf, br = t.get("bow", [bow(pl), bow(pl[::-1])])
+    zs, nose, tail = m["zs"].astype(float), m["nose"], m["tail"]
+    def wraps(keys):
+        out = []
+        for k in keys:
+            for q in t.get(k, []):
+                if not isinstance(q, dict) and len(q) in (5, 8, 10): out += {5: q[1:3], 8: q[4:6], 10: q[8:10]}[len(q)]
+        return sorted({float(z) for z in out})
+    def face(line, zt, back):
+        """Stations on the nose or tail from height zt down to the floor."""
+        k = (zs <= zt - 2) & (zs >= floor + 2); z, x = zs[k], line[k].copy()
+        near = z < .30 * H                                            # tyres and spoilers under the floor do not count
+        x = np.maximum.accumulate(x[::-1])[::-1] * 0 + x
+        p = simplify(np.c_[z, x], .9 if len(z) > 20 else .6); out = [p[0], p[-1]]
+        lv = sorted({*p[:, 0].round(1), *np.linspace(z[0], z[-1], 5).round(1)}); keep = [lv[0]]
+        for q in lv[1:]:
+            if q - keep[-1] > 3.2: keep.append(q)
+        sill_ = sill; fix = [z for z in wraps(("R", "RT", "RR") if back else ("H", "T", "FG")) if sill + 2.2 < z < zt - 1]
+        keep = sorted([sill, *fix] + [q for q in keep if q > sill + 2.2 and all(abs(q - z) > 2.2 for z in fix)])
+        return [(q, float(np.interp(q, zs, line))) for q in keep[::-1]]
+    if t.get("nz"): p = np.array(sorted([z, x] for x, z in t["nz"]), float); k = (zs >= p[0, 0]) & (zs <= p[-1, 0]); nose[k] = np.interp(zs[k], p[:, 0], p[:, 1])
+    if t.get("tz"): p = np.array(sorted([z, x] for x, z in t["tz"]), float); k = (zs >= p[0, 0]) & (zs <= p[-1, 0]); tail[k] = np.interp(zs[k], p[:, 0], p[:, 1])
+    if "bow" not in t:                                                # the corner of nose and tail meets the traced edge of hood and lid
+        bf = float(np.clip(E[0][0] - np.interp(E[0][1] - 4, zs, nose), 7, bf)); br = float(np.clip(np.interp(E[-1][1] - 4, zs, tail) - E[-1][0], 6, br))
+    skin = {}
+    for key, line, sg in (("BF", nose, 1), ("BR", tail, -1)):          # the body runs straight behind a separate bumper
+        skin[key] = line.copy()
+        if t.get(key):
+            a, b = t[key][:2]; k = (zs >= b - 1.5) & (zs <= a + 1.5); hi, lo = np.interp([a + 3, b - 3], zs, line); out = (np.min if sg > 0 else np.max)(line[k]) + sg * 2.5
+            v = np.interp(zs[k], [b - 1.5, a + 1.5], [lo, hi]); line[k] = np.maximum(v, out) if sg > 0 else np.minimum(v, out)
+    o = []; add = lambda e, c, n=None: o.append({"e": [round(e[0], 2), round(-e[1], 2)], "c": [round(c[0], 2), round(-c[1], 2)], **({"n": n} if n else {})})
+    lim_f = x1 - ar[0] - fl - 2.5; lim_r = x2 + ar[1] + fl + 2.5
+    k = zs < E[0][1] + 4; nose[k] = np.minimum(nose[k], lim_f - 6); k = zs < E[-1][1] + 4; tail[k] = np.maximum(tail[k], lim_r + 6)
+    F = face(nose, min(E[0][1], T(C[0])) , False)[::-1]
+    ff = F[0]; add((min(ff[1] + bf + 2, lim_f), floor), (ff[1] + 2, floor), "nose_bottom")
+    for i, (z, x) in enumerate(F): add((min(x + bf, lim_f), z), (x, z), "grille_top" if i == len(F) - 1 else "grille_bottom" if i == 1 else None)
+    steps = {"cowl": 4, "roof_front": 3, "roof_rear": 6, "glass_base": 3, "tail_top": 3 if sedan else 4}
+    prev = None
+    for k, n in enumerate(names):
+        e, c = E[k], np.array([C[k], T(C[k])])
+        if n == "tail_top" and c[1] < e[1] - 1: c = np.array([float(np.interp(e[1] + 1.5, zs, tail)), e[1] + 1.5])
+        if n == "hood_front" and c[1] < e[1] - 3: c = np.array([float(np.interp(e[1] + 1, zs, nose)), e[1] + 1.])
+        steep = prev is not None and n in ("tail_top", "roof_front") and abs(e[1] - prev[0][1]) > 1.7 * abs(e[0] - prev[0][0])
+        if steep:                                                     # an upright windscreen or tail: follow the outline by height, not by length
+            (e0, c0) = prev; line = tail if n == "tail_top" else nose; X = lambda z: float(np.interp(z, zs, line)); q = max(2, int(abs(e[1] - e0[1]) // 14))
+            if n == "tail_top": c = np.array([X(e[1] + 1.5), e[1] + 1.5])
+            for i in range(1, q):
+                f = i / q; z = c0[1] + f * (c[1] - c0[1]); d = X(z) - (c0[0] + f * (c[0] - c0[0]))
+                add((e0[0] + f * (e[0] - e0[0]) + .8 * d, e0[1] + f * (e[1] - e0[1])), (X(z), z), None)
+        elif prev is not None:
+            (e0, c0) = prev; q = min(steps[n], max(int(np.hypot(*(c - c0)) // 7), 2 if n == 'cowl' and not t.get('nohood') else 1))
+            for i in range(1, q):
+                f = i / q; cx = c0[0] + f * (c[0] - c0[0]); dz = T(cx) - (c0[1] + f * (c[1] - c0[1]))
+                add((e0[0] + f * (e[0] - e0[0]), e0[1] + f * (e[1] - e0[1]) + dz * (.9 if n != "roof_front" else .8)), (cx, T(cx)), "hood_rear" if n == "cowl" and i == q - 1 else None)
+        add(e, c, n); prev = (e, c)
+    R = face(tail, min(E[-1][1], T(C[-1])), True)
+    lz = t.get("lz", None)
+    if lz: R = [q for q in R if abs(q[0] - lz) > 2.5] + [(lz, float(np.interp(lz, zs, tail)))]; R.sort(key=lambda q: -q[0])
+    low = min(range(len(R)), key=lambda i: abs(R[i][0] - (lz or .42 * H)))
+    low = max(low, 1)
+    for i, (z, x) in enumerate(R): add((max(x - br, lim_r), z), (x, z), "tail_ridge" if i == 0 else "tail_bottom" if i == low else None)
+    add((max(R[-1][1] - br - 2, lim_r), floor), (R[-1][1] - 2, floor), "rear_bottom")
+    P = {d["n"]: d for d in o if "n" in d}; mid = (x1 + x2) / 2
+    if "grille_bottom" not in P: raise ValueError("the nose is too low: check E, C and nz")
+    def clear(q):
+        """A lamp that runs round the corner has to end behind the corner."""
+        if q.get("wrap"):
+            y = q.get("wrap_y", q["y"]); xs_ = [d["e"][0] for d in o if (d["e"][0] < mid) == (q["end"] == "front") and y[0] - 3 < d["e"][1] < y[1] + 3]
+            if xs_: q["wrap"] = [max(k, max(xs_) + 3) if q["end"] == "front" else min(k, min(xs_) - 3) for k in q["wrap"]]
+        return q
+    ring = Polygon([d["e"] for d in o]).buffer(0)
+    # ---- widths
+    w = simplify(np.c_[m["zw"], m["w"]], .55); w = w[(w[:, 0] >= floor - 3)]
+    width = [[-float(z), float(v)] for z, v in w[::-1]]; width.append([-float(floor) + 1, width[-1][1]])
+    p = simplify(np.c_[xs, pl], .6); plan = [[float(a), float(b)] for a, b in p]
+    depth_v = W - t.get("tw", 21) - 7
+    for a in arches: a["depth_v"] = depth_v
+    # ---- side: glass, doors, grid
+    frame = ring.buffer(-t.get("tm", 1.5) - 1.3, join_style="mitre"); glass = []
+    for q in t.get("g", []):                                          # keep panes and their trim clear of the roof edge
+        q = Polygon([(x, -z) for x, z in q]).intersection(frame); q = max(getattr(q, "geoms", [q]), key=lambda k: k.area).simplify(.5)
+        glass.append({"outline": [list(k) for k in list(q.exterior.coords)[:-1]]})
+    holes = [Point(a["axle"]).buffer(1, 24) for a in arches]
+    from shapely.affinity import scale as sc
+    holes = [sc(h, a["b"] + fl + 1.2, a["b"] + fl + 1.2) for h, a in zip(holes, arches)]
+    d, doors = t.get("d", []), []; pair = lambda q: q if isinstance(q, list) else [q, q]
+    belt = max([min(z for _, z in q) for q in t.get("g", [])[:1]] or [E[1][1]])
+    room = ring.buffer(-1.6)
+    for k in range(len(d) - 1):
+        (a0, a1), (b0, b1) = pair(d[k]), pair(d[k + 1]); a0, a1, b0, b1 = a0 + .4, a1 + .4, b0 - .4, b1 - .4; zb = t.get("dz", sill + 1.5)
+        mine = [Polygon(q["outline"]) for q in glass]; mine = [q for q in mine if min(a0, a1) - 6 < q.centroid.x < max(b0, b1) + 4]
+        body = Polygon([(a0, -belt), (b0, -belt), (b0, -belt * .9), (b1, -zb), (a1, -zb), (a0, -belt * .85)])
+        head = [unary_union([q.buffer(3.2, join_style="mitre", mitre_limit=1.5) for q in mine]).convex_hull] if mine else []
+        cut = unary_union([body, *head]).buffer(1.5, join_style="mitre").buffer(-1.5, join_style="mitre")
+        lim = Polygon([(a0 if k else a0 - 40, -999), (b0 if k + 2 < len(d) else b0 + 40, -999), (b0 if k + 2 < len(d) else b0 + 40, -belt), (b0, -belt), (b1, 0), (a1, 0), (a0, -belt), (a0 if k else a0 - 40, -belt)]) if False else None
+        if k: cut = cut.difference(doors[-1][1].buffer(.8))
+        for h in holes: cut = cut.difference(h)
+        cut = cut.intersection(room)
+        cut = max(getattr(cut, "geoms", [cut]), key=lambda q: q.area).simplify(.35)
+        doors.append((t.get("dn", ["door_F", "door_R", None])[k], cut))
+    doors = [q for q in doors if q[0]]
+    grid = []
+    x_a, x_b = ring.bounds[0] - 1, ring.bounds[2] + 1
+    for y, _ in width[1:-1]: grid.append([[x_a, y], [x_b, y]])
+    for x, _ in plan:
+        if ring.bounds[0] + 4 < x < ring.bounds[2] - 4: grid.append([[x, -H], [x, -floor - 1.5]])
+    lens = {"H": ("front", "headlight_lens", "light_head"), "T": ("front", "indicator_lens", "light_turn_F"), "R": ("rear", "taillight_lens", "light_tail"),
+            "RT": ("rear", "indicator_lens", "light_turn_R"), "RR": ("rear", "reverse_lens", "light_tail"), "FG": ("front", "headlight_lens", "light_fog")}
+    half = lambda x, z: float(np.interp(-z, [q[0] for q in width], [q[1] for q in width]) + np.interp(x, p[:, 0], p[:, 1]) - pm)
+    lamps = [clear(_items(q, *lens[k])) for k in lens for q in t.get(k, [])]
+    for key, k, tgt in (("ht", "T", "light_head"), ("rt", "RT", "light_tail"), ("rr", "RR", "light_tail")):
+        if t.get(key):
+            wh_, at = t[key]; first = next(q for q in lamps if q["tag"] == tgt)
+            if wh_ == "outer":                                        # stay clear of the body corner
+                y = first.get("inner_y", first["y"]); lim = min(half(d["e"][0], d["e"][1]) for d in o if (d["e"][0] < mid) == (first["end"] == "front") and y[0] - 4 < d["e"][1] < y[1] + 4)
+                at = min(at, lim - 4)
+            first.setdefault("cells", []).append(dict(where=wh_, at=at if wh_ == "outer" else -at, mat=lens[k][1], tag=lens[k][2]))
+    cr = t.get("cr"); zt = P["grille_top"]["e"]; tt = P["tail_ridge"]["e"]
+    crease = [zt, *[[x, -z] for x, z in cr], tt] if cr else [[E[1][0] - 20, -E[1][1] + 9], [E[1][0] + 30, -E[1][1] + 8], [tt[0] - 25, tt[1] + 2]]
+    # ---- glass front and rear, hood, lids
+    czf, czb = T(C[2]), T(C[1])
+    ws = t.get("ws") or [None, None, czf - 2.5, czb + 3]
+    eT, eB = half(*E[2]), half(*E[1])
+    spec = dict(_comment="Built from traces/; units are centimetres, y = minus height.", scale=dict(x0=(x1 + x2) / 2, ground=0, sx=10, sy=10, sz=10), floor=-floor, sill=-sill,
+        body_width_by_height=width, plan_half_width=plan, bow_power=t.get("bp", 3), outline=o, crease=crease, side_lines=grid + [[[x, -z] for x, z in l] for l in t.get("ln", [])], arches=arches,
+        arch_steps=14, wheel=dict(radius=(r1 + r2) / 2, width=t.get("tw", 21), track_v=[t.get("tr", W - t.get("tw", 21) / 2 - 2.5)] * 2, rim=t.get("ri", .66) * r1, spokes=t.get("k", 0), seg=26),
+        doors=[dict(name=n, outline=[list(q) for q in list(c.exterior.coords)[:-1]]) for n, c in doors], side_glass=glass, trim_width=t.get("tm", 1.5),
+        windscreen=dict(top=-ws[2], bottom=-ws[3], inset=[max(eB - ws[1], 2.2) if ws[1] else 6, max(eT - ws[0], 2.2) if ws[0] else 4.5]))
+    if not t.get("nohood"):
+        hh = t.get("hh", [.8, .84]); hh = [q * W if q < 2 else q for q in hh]; spec["hood"] = dict(half=hh, to="hood_rear")
+    rg = t.get("rg")
+    if rg: spec["rear_glass"] = dict(top=-rg[2], bottom=-rg[3], half=[rg[0], rg[1]])
+    inner = [q["v"][0] if q.get("shape") != "poly" else min(v for v, _ in q["points"]) for q in lamps if q["end"] == "rear" and q.get("shape") != "round"]
+    if t.get("lid", 1):
+        nar = t.get("ld", min(inner or [.8 * W]) - 1.5); s0 = t.get("ls") or ("glass_base" if sedan and not t.get("lift") else "roof_rear")
+        spec["hatch"] = dict(name="hatch" if s0 == "roof_rear" else "trunk", to="tail_bottom", inset=t.get("li", 6), narrow_from=t.get("nf", "tail_ridge"), narrow=nar, **{"from": s0})
+    if t.get("bed"): spec["bed"] = dict(wall=t["bed"][0], depth=t["bed"][1] * 10)
+    G = t.get("G"); spec["lamps"] = lamps
+    if G:
+        vt, vb, a, b = G if len(G) == 4 else (G[0], G[0], G[1], G[2]); sty = t.get("Gs", "h4"); n = int(sty[1:] or 4)
+        spec["grille"] = dict(v=vt, v2=vb, y=[-a, -b], slats=[-(a + (b - a) * (i + .5) / n) for i in range(n)] if sty[0] == "h" else [], bars=[vt * i / n for i in range(n)] if sty[0] == "v" else [])
+        if t.get("Gp"): spec["grille"]["panel_v"] = t["Gp"]
+        if t.get("Gv"): spec["grille"]["v"] = spec["grille"]["v2"] = t["Gv"]; spec["grille"].setdefault("panel_v", vt)
+    pan = lambda q, end: dict(end=end, y=[-q[2], -q[3]], v=[q[0], q[1]], mat=q[4] if len(q) > 4 else "grille")
+    spec["panels"] = [pan(q, "front") for q in t.get("P", [])] + [pan(q, "rear") for q in t.get("PR", [])]
+    # ---- bumpers follow the body
+    for key, name, line, sg in (("BF", "bumper_front", skin["BF"], 1), ("BR", "bumper_rear", skin["BR"], -1)):
+        if not t.get(key): continue
+        a, b = t[key][:2]; z = (a + b) / 2; k = (zs >= b) & (zs <= a); xc = float((np.min if sg > 0 else np.max)(line[k])); bw = bf if sg > 0 else br
+        xe = min(xc + bw, lim_f - 1) if sg > 0 else max(xc - bw, lim_r + 1); ve = half(xe, z)
+        path = [[v, xc + (xe - xc) * f ** 3] for f, v in ((f, f * (ve + 2)) for f in (0, .4, .7, .85, .95, 1))]
+        end = lim_f + 1 if sg > 0 else lim_r - 1
+        for f in (.12, .3, .55, .8, 1):
+            x = xe + f * (end - xe)
+            if abs(end - xe) > 6: path.append([max(half(x, z) + 2.2, path[-1][0] + .05), x])
+        spec[name] = dict(y=[-a, -b], path=path, depth=6, mat={"c": "chrome", "p": "paint"}.get(t[key][2] if len(t[key]) > 2 else "", "bumper"))
+    zp = t.get("pf", 42); hw = 10.5 / 2; pv = t.get("pw", 26)
+    if zp: spec["front_plate"] = dict(v=pv, y=[-zp - hw, -zp + hw], x=float(np.min(skin["BF"][(zs > zp - 5) & (zs < zp + 5)])) - (1.2 if t.get("BF") and t["BF"][1] - 5 < zp < t["BF"][0] + 5 else .8))
+    zp = t.get("pr", 70)
+    if zp: spec["rear_plate"] = dict(v=pv, y=[-zp - hw, -zp + hw])
+    if t.get("rs"):
+        a, b, h = t["rs"][:3]; za = x1 + ar[0] + fl + 2; zb = x2 - ar[1] - fl - 2; f = lambda z, x, s: s * float(np.sqrt(max((ar[0] + fl) ** 2 - (z - r1) ** 2, 0)))
+        xa, xb = x1 + f(a, 0, 1) + 2, x2 - f(b, 0, 1) - 2
+        spec["rub_strips"] = [dict(front=[[xa, -a - h / 2], [xa, -a + h / 2]], rear=[[xb, -b - h / 2], [xb, -b + h / 2]], mat=t["rs"][3] if len(t["rs"]) > 3 else "trim", out=1.2)]
+    if doors:
+        hz = t.get("hd", belt - 11); hs = []
+        for i, (n, c) in enumerate(doors[:2]):
+            if isinstance(hz, list): x, z = hz[i] if i < len(hz) else (pair(d[i + 1])[0] - 12, hz[-1][1])
+            else: x, z = pair(d[i + 1])[0] - 12, hz
+            hs.append(dict(x=[x - 8, x + 8], y=[-z - 1.8, -z + 1.8], mat=t.get("hm", "trim")))
+        spec["handles"] = hs
+    gx = min(x for x, _ in t["g"][0]) if t.get("g") else E[1][0] + 10
+    mi = t.get("mi", [gx + 9, belt + 9]); mv = t.get("mv", [W + 3, W + 20]); mh = t.get("mh", 6.5)
+    if mi: spec["mirror"] = dict(base=[mi[0], -(belt + .5)], arm_v=0, housing_v=mv, housing_y=[-mi[1] - mh, -mi[1] + mh], x=[mi[0] - 5, mi[0] + 6], mat=t.get("mm", "paint"))
+    if t.get("rl"):
+        q = t["rl"]; x0, x_1 = (q if isinstance(q, list) else (C[2] + 12, C[3] - 12)); n = np.linspace(x0, x_1, 6)
+        Ez = lambda x: float(np.interp(x, [k["e"][0] for k in o], [-k["e"][1] for k in o])) if False else T(x)
+        v = lambda x: half(x, T(x) - 5) - 5
+        spec["roof_rail"] = dict(v=[[x0, x_1], [v(x0), v(x_1)]], h=2.4, mat=t.get("rm", "trim"), line=[[x0 - 4, -T(x0) + 2.5]] + [[float(x), -T(x) - 1.6] for x in n] + [[x_1 + 4, -T(x_1) + 2.5]])
+    if t.get("rp"): x, z = t["rp"]; spec["repeater"] = dict(x=[x - 2.5, x + 2.5], y=[-z - 1.4, -z + 1.4])
+    ex = []
+    if t.get("sp"): ex.append(dict(name="spoiler", v=t.get("spv", .62 * W), steps=4, droop=1.5, sweep=-4, mat="paint", parent=spec.get("hatch", {}).get("name"), section=[[x, -z] for x, z in t["sp"]]))
+    for q in t.get("ex", []): ex.append(dict(name=q["n"], v=q["v"], steps=q.get("st", 1), mat=q.get("m", "paint"), section=[[x, -z] for x, z in q["s"]]))
+    spec["extrusions"] = ex
+    def skin_line(q, line, bw, sg):
+        """Raised trim lying on the nose or tail, drawn in the front or rear view."""
+        out = []
+        for a, b in zip(q["p"], q["p"][1:]):
+            for f in np.arange(0, 1, max(8 / max(np.hypot(b[0] - a[0], b[1] - a[1]), 8), .1)): out.append([a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])])
+        out.append(q["p"][-1]); r = q.get("r", .8)
+        return dict(name=q["n"], r=r * 10, mat=q.get("m", "chrome"), both=q.get("both", 1),
+                    path=[[float(np.interp(z, zs, line)) + sg * (bw * min(abs(v) / half(L / 2, z), 1) ** t.get("bp", 3) - q.get("o", .3 * r)), v, -z] for v, z in out])
+    spec["tubes"] = [dict(name=q["n"], r=q["r"] * 10, mat=q.get("m", "trim"), both=q.get("both", 1), seg=q.get("seg", 6), path=[[x, v, -z] for x, v, z in q["p"]]) for q in t.get("tu", [])] + [skin_line(q, nose, bf, 1) for q in t.get("FL", [])] + [skin_line(q, tail, br, -1) for q in t.get("RL", [])]
+    spec["boxes"] = [dict(name=q["n"], mat=q.get("m", "paint"), taper=q.get("t", 1), box=[*q["b"][:4], -q["b"][5], -q["b"][4]]) for q in t.get("bx", [])]
+    s = st["side"][2]; k = s["k"]
+    spec["_side"] = dict(k=k, x0=s["x0"], w=s["w"], gy=s["gy"], flip=s["flip"])
+    return json_safe(spec)
+
+
+def convert(image, trace: dict, out) -> list:
+    """Drawing + trace -> .glb. Returns the names of parts that are not closed (nothing is written then)."""
+    import os
+    from .cage import build, check
+    from .gltf import write_glb
+    from .measure import read
+    from .naming import describe
+    spec = build_spec(trace, read(image, trace.get("inv", 0))); parts = build(spec)
+    bad = [p.name for p in parts if not (check(p)["closed"] and check(p)["outward"])]
+    if not bad: write_glb(parts, out, extras=describe(os.path.splitext(os.path.basename(out))[0]), paint=trace.get("col"))
+    return bad

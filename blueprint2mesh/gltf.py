@@ -12,7 +12,10 @@ MATERIALS = {  # base colour, metallic, roughness, emissive
     "tire": ((.022, .022, .024), 0, .9, None), "rim": ((.55, .56, .58), .8, .35, None),
     "rim_dark": ((.05, .05, .055), .5, .5, None), "mirror": ((.6, .65, .7), 1, .05, None),
     "headlight_lens": ((.88, .9, .86), 0, .12, (0, 0, 0)), "taillight_lens": ((.6, .01, .015), 0, .2, (0, 0, 0)),
+    "paint2": ((.75, .73, .66), .1, .45, None), "canopy": ((.55, .10, .12), 0, .8, None),
+    "beacon": ((.02, .10, .8), 0, .15, (0, 0, 0)), "wood": ((.30, .17, .08), 0, .8, None), "canvas": ((.16, .18, .10), 0, .95, None),
     "chrome": ((.7, .71, .73), 1, .22, None),
+    "lens": ((.93, .96, 1.0, .16), 0, .04, None), "reflector": ((.62, .63, .65), .9, .25, None),
     "indicator_lens": ((.95, .33, .02), 0, .2, (0, 0, 0)), "reverse_lens": ((.8, .8, .78), 0, .2, (0, 0, 0)),
 }
 
@@ -38,7 +41,7 @@ def _axes(a):
     return np.stack([a[..., 1], a[..., 2], a[..., 0]], -1)
 
 
-def write_glb(parts, path, extras=None):
+def write_glb(parts, path, extras=None, paint=None):
     buf = bytearray(); views, acc, meshes, nodes, mats = [], [], [], [], []
     mid = {}
     def add(a, target, typ, mm=False):
@@ -54,7 +57,9 @@ def write_glb(parts, path, extras=None):
         for m in dict.fromkeys(p.mat):
             if m not in mid:
                 col, me, ro, em = MATERIALS[m]
-                mats.append(dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[*col, 1], metallicFactor=me, roughnessFactor=ro)))
+                if m == "paint" and paint: col = paint
+                mats.append(dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[*col, 1][:4], metallicFactor=me, roughnessFactor=ro)))
+                if len(col) == 4: mats[-1]["alphaMode"] = "BLEND"
                 mid[m] = len(mats) - 1
             sel = np.array([x == m for x in p.mat])
             pos = _axes(T[sel].reshape(-1, 3) - p.pivot) / 1000; nor = _axes(N[sel].reshape(-1, 3))

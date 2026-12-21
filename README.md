@@ -18,7 +18,12 @@ On Windows `start.bat` installs everything, converts new drawings and opens the 
 3. **Export** (`gltf.py`). +Y up, +Z forward, +X left, metres, origin on the ground at the wheelbase centre.
 4. **Check.** `python overlay.py DRAWING LANDMARKS OUT.png` draws the model's edges over the drawing (traced landmarks with `views`).
 
-## Tracing a car
+## Short traces
+Most cars use a short trace in `traces/` (centimetres, about 40 numbers, see `traces/README.md`). `measure.py` straightens the
+sheet and measures outline, widths, wheels and plan shape; `trace.py` joins both into the full landmark set. Drawings in
+`input/auto` are converted when they have a trace.
+
+## Tracing a car in full
 Copy the closest file in `specs/` (hatchback: Yugo 45, sedans: Yugo 1100 and Audi 90, wagons: Audi A4 and Volvo 850, side and
 top view only: Volvo XC90), replace the numbers and check with `overlay.py`. Optional entries: `lamps` (with `wrap` for a lamp
 that runs round the corner), `panels` (dark intakes), `rub_strips`, `handles`, `roof_rail`, `extrusions` (spoilers,
@@ -26,6 +31,7 @@ overriders), `hood_vents`, and `image_scale` when the landmarks were read on a r
 
 ## Nodes
 `body`, `door_FL/FR(/RL/RR)`, `hood`, `hatch` or `trunk` (origin = hinge), `wheel_FL/FR/RL/RR` (origin = wheel centre, axle X; suspension
-travel in extras), `mirror_L/R`, `light_head_L/R`, `light_tail_L/R`, `light_turn_FL/FR/RL/RR`, `bumper_front/rear`.
-Materials: paint, glass, trim, underbody, bumper, grille, slat, plate, chrome, tire, rim, rim_dark, mirror and the lamp lenses. Glass is
+travel in extras), `mirror_L/R`, `cover_*` (clear lamp glass), `cluster_*` (reflector housing), `light_head_L/R`, `light_tail_L/R`, `light_turn_FL/FR/RL/RR`, `bumper_front/rear`.
+`asset.extras` holds `brand` and `title`.
+Materials: paint, glass, lens, reflector, beacon, paint2, canopy, canvas, wood, trim, underbody, bumper, grille, slat, plate, chrome, tire, rim, rim_dark, mirror and the lamp lenses. Glass is
 opaque: there is no interior.
