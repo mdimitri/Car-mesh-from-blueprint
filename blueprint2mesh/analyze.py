@@ -13,87 +13,91 @@ class View:
     ground: float             # ground row, in mask rows (can lie below the mask)
     mask: np.ndarray          # filled silhouette, cropped to the tight bbox of the body
     ink: np.ndarray = None    # line-art pixels in the same crop
+    wheels: list = field(default_factory=list)   # tyre circles (x, y, r) in mask pixels
 
 
-def _silhouette(ink: np.ndarray, open_px: int = 9) -> np.ndarray:
-    """Fill the outer contour of a line drawing; thin dimension lines/arrows are opened away."""
-    closed = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
-    pad = cv2.copyMakeBorder(closed, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=0)
-    ff = pad.copy()
-    cv2.floodFill(ff, np.zeros((ff.shape[0] + 2, ff.shape[1] + 2), np.uint8), (0, 0), 2)
-    filled = (ff != 2).astype(np.uint8)[2:-2, 2:-2]
-    filled = cv2.morphologyEx(filled, cv2.MORPH_OPEN, np.ones((open_px, open_px), np.uint8))
-    n, lab, st, _ = cv2.connectedComponentsWithStats(filled)
-    if n < 2:
+def _silhouette(ink: np.ndarray) -> np.ndarray:
+    """Fill the outer contour of a line drawing. Gaps in faint outlines are closed with growing kernels until the fill
+    holds; thin dimension lines, aerials and arrows are opened away."""
+    best = None
+    for k in (3, 5, 9, 13):
+        pad = cv2.copyMakeBorder(ink, k + 2, k + 2, k + 2, k + 2, cv2.BORDER_CONSTANT, value=0)
+        ff = cv2.morphologyEx(pad, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        cv2.floodFill(ff, None, (0, 0), 2)
+        m = (ff != 2).astype(np.uint8)[k + 2:-k - 2, k + 2:-k - 2]
+        m = cv2.morphologyEx(cv2.copyMakeBorder(m, 9, 9, 9, 9, cv2.BORDER_CONSTANT, value=0), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))[9:-9, 9:-9]
+        n, lab, st, _ = cv2.connectedComponentsWithStats(m)
+        if n < 2:
+            continue
+        i = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA])); area = st[i, cv2.CC_STAT_AREA]
+        if best is None or area > 1.25 * best[0]:                   # a bigger kernel must earn it
+            best = (area, (lab == i).astype(np.uint8))
+        if best[0] > .62 * ink.size:
+            break
+    if best is None:
         raise RuntimeError("empty silhouette")
-    k = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
-    return (lab == k).astype(np.uint8)
-
-
-def _cut_at_ground(crop: np.ndarray):
-    """Drop the ground line and everything below it (dimension lines, text)."""
-    w = crop.shape[1]
-    lines = cv2.morphologyEx(crop, cv2.MORPH_OPEN, np.ones((1, max(5, int(0.3 * w))), np.uint8))
-    rows = np.where(lines.any(1))[0]
-    if len(rows) == 0:
-        return crop, None
-    out = crop.copy()
-    start = rows[-1]
-    while start - 1 in rows:   # last cluster of long lines = the ground line
-        start -= 1
-    out[start:] = 0            # ground row itself is removed too: tyres then end on the ground
-    return out, int(start)
+    return best[1]
 
 
 def detect_views(gray: np.ndarray, layout: dict | None = None) -> dict[str, View]:
-    """Locate side/front/top/rear views. `layout` may give boxes explicitly: {role: [x,y,w,h]}."""
-    ink = (gray < 140).astype(np.uint8)
+    """Locate the side/front/top/rear views wherever they are on the sheet. `layout` may give boxes: {role: [x,y,w,h]}."""
+    ink = (gray < 200).astype(np.uint8)
     if layout:
         boxes = {r: tuple(b) for r, b in layout.items()}
     else:
-        d = cv2.dilate(ink, np.ones((5, 5), np.uint8))
-        n, _, st, _ = cv2.connectedComponentsWithStats(d, connectivity=8)
-        big = [tuple(st[i, :4]) for i in range(1, n) if st[i, 4] > 0.02 * ink.size * 0.25 and st[i, 2] > 60 and st[i, 3] > 60]
-        big.sort(key=lambda b: -b[2] * b[3])
-        big = big[:4]
-        if len(big) < 2:
-            raise RuntimeError("could not find drawing views; pass --layout JSON")
-        boxes = _assign_roles(big)
+        n, _, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(ink, np.ones((5, 5), np.uint8)), connectivity=8)
+        big = [tuple(int(c) for c in st[i, :4]) for i in range(1, n) if st[i, 2] > .12 * gray.shape[1] and st[i, 3] > .09 * gray.shape[1]]
+        sil = {}
+        for x, y, w, h in big:
+            m = _silhouette(ink[y:y + h, x:x + w]); ys, xs = np.where(m)
+            t = m[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+            if t.sum() > .4 * t.size and t.size > .004 * ink.size:
+                flip = (t & t[::-1]).sum() / t.sum()                 # a plan view mirrors onto itself, a side view does not
+                sil[(x, y, w, h)] = (t.shape[1] / t.shape[0], flip, t.size)
+        wide = [b for b, q in sil.items() if q[0] > 1.65]; ends = [b for b, q in sil.items() if q[0] <= 1.65]
+        if len(wide) < 2:
+            raise RuntimeError("could not find a side and a top view; give their boxes as \"layout\" in the drawing's .json")
+        side = min(wide, key=lambda b: (round(sil[b][1] * 12), b[0])); top = max((b for b in wide if b != side), key=lambda b: (round(sil[b][1] * 12), -b[0]))
+        boxes = {"side": side, "top": top}
+        for r, b in zip(("front", "rear"), sorted(ends, key=lambda b: -sil[b][2])[:2]):
+            boxes[r] = b
     views = {}
     for role, (x, y, w, h) in boxes.items():
-        crop = ink[y:y + h, x:x + w]
-        ground = None
+        crop = ink[y:y + h, x:x + w].copy(); ground = wheels = None
         if role == "side":
-            crop, ground = _cut_at_ground(crop)
+            m = _silhouette(crop); xs = np.where(m.any(0))[0]
+            wheels = _wheel_circles(gray[y:y + h, x:x + w], xs.max() - xs.min() + 1)
+            if wheels:
+                ground = int(round(max(c[1] + c[2] for c in wheels)))
+                crop[ground - 2:] = 0                                # drops the ground line and the dimensions below it
         sil = _silhouette(crop)
         ys, xs = np.where(sil)
-        x0, y0 = x + xs.min(), y + ys.min()
-        views[role] = View(role, (x0, y0, xs.max() - xs.min() + 1, ys.max() - ys.min() + 1),
-                           float((ground if ground is not None else ys.max() + 1) - ys.min()),
-                           sil[ys.min():ys.max() + 1, xs.min():xs.max() + 1],
-                           crop[ys.min():ys.max() + 1, xs.min():xs.max() + 1])
+        x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+        v = View(role, (x + x0, y + y0, x1 - x0, y1 - y0), float((ground if ground is not None else y1) - y0), sil[y0:y1, x0:x1], crop[y0:y1, x0:x1])
+        v.wheels = [(cx - x0, cy - y0, r) for cx, cy, r in wheels] if wheels else []
+        views[role] = v
     return views
 
 
-def _assign_roles(boxes):
-    """Standard layout: side top-left, front top-right, top-view below the side view, rear bottom-right.
-    Also copes with 3-view sheets (side/front/top)."""
-    bs = sorted(boxes, key=lambda b: b[0] + b[2] / 2)
-    # side view: widest box; top view: widest box overlapping it in x but lower
-    wide = sorted(boxes, key=lambda b: -b[2])
-    side = min(wide[:2], key=lambda b: b[1]) if len(wide) > 1 else wide[0]
-    out = {"side": side}
-    rest = [b for b in boxes if b != side]
-    topv = [b for b in rest if b[2] > 0.6 * side[2] and b[1] > side[1] + side[3] * 0.5]
-    if topv:
-        out["top"] = max(topv, key=lambda b: b[2])
-        rest.remove(out["top"])
-    rest.sort(key=lambda b: b[1])
-    if rest:
-        out["front"] = rest[0]
-    if len(rest) > 1:
-        out["rear"] = rest[1]
-    return out
+def _wheel_circles(gray: np.ndarray, length: int):
+    """The two tyres: equal circles at equal height, about 0.6 car lengths apart. Only the lower half of each circle is
+    matched, so wheel arches do not compete."""
+    e = cv2.GaussianBlur(cv2.Canny(cv2.GaussianBlur(gray, (3, 3), 0), 60, 160).astype(np.float32) / 255, (0, 0), 1.0)
+    h, w = gray.shape; best = None
+    for r in np.arange(.060, .092, .0025) * length:
+        k = int(r) + 3; ker = np.zeros((2 * k + 1, 2 * k + 1), np.float32)
+        for t in np.linspace(np.radians(15), np.radians(165), 90):
+            ker[int(round(k + r * np.sin(t))), int(round(k + r * np.cos(t)))] = 1
+        res = cv2.filter2D(e, -1, ker / ker.sum(), borderType=cv2.BORDER_CONSTANT)
+        res[:int(.45 * h)] = 0
+        for y in range(int(.45 * h), h, 1):
+            band = res[max(y - 2, 0):y + 3].max(0)
+            fr = band.copy(); fr[int(.5 * w):] = 0; a = int(fr.argmax())
+            lo, hi = a + int(.52 * length), min(a + int(.68 * length), w)
+            if hi <= lo: continue
+            b = lo + int(band[lo:hi].argmax()); sc = min(band[a], band[b]) + .3 * max(band[a], band[b])
+            if best is None or sc > best[0]: best = (sc, [(a, y, r), (b, y, r)])
+    return best[1] if best else None
 
 
 @dataclass
@@ -140,7 +144,12 @@ def extract_vehicle(views: dict[str, View], length_mm: float, nose: str = "left"
     bot_row = np.where(has, h_px - 1 - sm[::-1].argmax(0), 0)
     z_bot = (ground - bot_row - 1) * s
 
-    wheels = _find_wheels(z_bot, z_top, xs, s)
+    wheels = []
+    for cx, cy, r in side.wheels:
+        cx = w_px - 1 - cx if nose == "left" else cx
+        wheels.append(dict(x=(cx + .5) * s, z=r * s, r=r * s, r_arch=1.17 * r * s, w=.55 * r * s, front=False))
+    wheels = sorted(wheels, key=lambda w: w["x"]) or _find_wheels(z_bot, z_top, xs, s)
+    if wheels: wheels[-1]["front"] = True
     axle_x = sorted(w["x"] for w in wheels)
 
     # ---- floor height: median underside between the wheel arches

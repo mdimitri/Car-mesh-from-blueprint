@@ -12,6 +12,7 @@ MATERIALS = {  # base colour, metallic, roughness, emissive
     "tire": ((.022, .022, .024), 0, .9, None), "rim": ((.55, .56, .58), .8, .35, None),
     "rim_dark": ((.05, .05, .055), .5, .5, None), "mirror": ((.6, .65, .7), 1, .05, None),
     "headlight_lens": ((.88, .9, .86), 0, .12, (0, 0, 0)), "taillight_lens": ((.6, .01, .015), 0, .2, (0, 0, 0)),
+    "chrome": ((.7, .71, .73), 1, .22, None),
     "indicator_lens": ((.95, .33, .02), 0, .2, (0, 0, 0)), "reverse_lens": ((.8, .8, .78), 0, .2, (0, 0, 0)),
 }
 

@@ -80,10 +80,42 @@ def _rounded(x0, x1, y0, y1, r):
             (x0 + r, y1), (x0 + k, y1 - k), (x0, y1 - r), (x0, y0 + r), (x0 + k, y0 + k)]
 
 
+def _lamps(s):
+    """All lamps cut into the shell: dicts with end, y, v, mat, tag and optionally wrap (round the corner) or shape."""
+    if "lamps" in s:
+        return s["lamps"]
+    lens = {"turn": "indicator_lens", "tail": "taillight_lens", "reverse": "reverse_lens"}
+    return [dict(s["headlamp"], end="front", mat="headlight_lens", tag="light_head")] + [
+        dict(end="rear", y=t["y"], v=t["v"], mat=lens[t["kind"]], tag="light_turn_R" if t["kind"] == "turn" else "light_tail") for t in s["tail_lamps"]]
+
+
+def _keep_in(poly, room):
+    """Trim a region that would touch the outline between stations: a node there would leave the mesh open."""
+    if room.contains(poly.buffer(-1e-6)):
+        return poly
+    q = poly.intersection(room)
+    q = [g for g in getattr(q, "geoms", [q]) if g.geom_type == "Polygon" and g.area > 1]
+    return max(q, key=lambda g: g.area) if q else None
+
+
 class Cage:
     def __init__(self, spec: dict):
-        spec = dict(spec, outline=self._cut_outline(spec["outline"], spec["sill"]))
-        self.s = spec
+        spec = dict(spec, lamps=_lamps(spec))
+        ol = self._cut_outline(spec["outline"], spec["sill"])
+        lines = [list(l) for l in [spec["crease"], *spec.get("side_lines", [])]]
+        for l in lines:                                              # lines and lamps that reach the outline need a station there
+            for p in (l[0], l[-1]):
+                if LineString([o["e"] for o in ol]).distance(Point(p)) < 3:
+                    ol = self._cut_outline(ol, p[1], self._end(ol, p[0]))
+        for q in spec["lamps"]:
+            if q.get("wrap"):
+                for y in q["y"]: ol = self._cut_outline(ol, y, q["end"])
+        for l in lines:
+            for k in (0, -1):
+                j = min(range(len(ol)), key=lambda i: np.hypot(*np.subtract(ol[i]["e"], l[k])))
+                if np.hypot(*np.subtract(ol[j]["e"], l[k])) < 4: l[k] = ol[j]["e"]
+        self.s = dict(spec, outline=ol, side_lines=lines)
+        spec = self.s
         sc = spec["scale"]
         self.sx, self.sy, self.sz, self.x0, self.gnd = sc["sx"], sc["sy"], sc["sz"], sc["x0"], sc["ground"]
         self.E = np.array([o["e"] for o in spec["outline"]], float)
@@ -94,17 +126,29 @@ class Cage:
         self.U = np.r_[0, np.cumsum(d)]
 
     @staticmethod
-    def _cut_outline(ol, y):
-        """Add stations where the sill line meets the outline, so both sheets share those points."""
+    def _end(ol, x):
+        return "front" if x < .5 * (ol[0]["e"][0] + ol[-1]["e"][0]) else "rear"
+
+    @staticmethod
+    def _cut_outline(ol, y, end=None):
+        """Add stations where height y meets the outline, so both sheets share those points."""
+        n = [o.get("n") for o in ol]; f, r = n.index("roof_front"), n.index("roof_rear")
         out = [ol[0]]
-        for a, b in zip(ol, ol[1:]):
+        for i, (a, b) in enumerate(zip(ol, ol[1:])):
             (ya, yb) = a["e"][1], b["e"][1]
-            if min(ya, yb) + 1 < y < max(ya, yb) - 1:
+            if (end is None or (i < f) == (end == "front") and (i < f or i >= r)) and min(ya, yb) + 1 < y < max(ya, yb) - 1:
                 t = (y - ya) / (yb - ya)
                 mix = lambda k: [round(a[k][0] + t * (b[k][0] - a[k][0]), 3), round(a[k][1] + t * (b[k][1] - a[k][1]), 3)]
                 out.append({"e": mix("e"), "c": mix("c")})
             out.append(b)
         return out
+
+    def rows(self, end, y):
+        """Outline stations between two heights on the nose or the tail, top one first."""
+        lo, hi = (0, self.idx["roof_front"]) if end == "front" else (self.idx["roof_rear"], len(self.E) - 1)
+        near = lambda h: min(range(lo, hi + 1), key=lambda i: abs(self.E[i, 1] - h))
+        i, j = near(y[0]), near(y[1])
+        return list(range(i, j + (1 if j > i else -1), 1 if j > i else -1))
 
     # ---- drawing -> space
     def half(self, x, y):
@@ -121,7 +165,7 @@ class Cage:
         e = (1 - t) * self.E[i] + t * self.E[i + 1]
         c = (1 - t) * self.C[i] + t * self.C[i + 1]
         w = (1 - t) * self.ye[i] + t * self.ye[i + 1]
-        p = c + (e - c) * min(abs(v) / w, 1.0) ** 2
+        p = c + (e - c) * min(abs(v) / w, 1.0) ** self.s.get("bow_power", 2)
         return p[0], v, p[1]
 
     def u_at(self, a, b, y):
@@ -150,7 +194,14 @@ class Cage:
         for a in arches:
             ring += self._arc(a)
         dom = Polygon(ring)
-        lines = [s["crease"], [(self.E[:, 0].min() - 9, s["sill"]), (self.E[:, 0].max() + 9, s["sill"])]]
+        room = Polygon([tuple(p) for p in self.E]).buffer(-0.6)
+        lines = []
+        for l in s["side_lines"]:
+            g = LineString(l)
+            if not Polygon(self.E).buffer(1e-3).contains(g) or LineString(self.E).intersection(g).length > .01:
+                g = g.intersection(room); g = max(getattr(g, "geoms", [g]), key=lambda q: q.length)
+            if g.length > 1: lines.append(list(g.coords))
+        lines += [[(self.E[:, 0].min() - 9, s["sill"]), (self.E[:, 0].max() + 9, s["sill"])]]
         lines = [g for l in lines for g in self._clip(l, dom)]
         lines.append(list(LineString(s["belt"]).coords)) if s.get("belt") else None
         reg = []
@@ -160,12 +211,17 @@ class Cage:
             flares += [tuple(p) for p in self._arc(a)]
         for d in s.get("doors", []):
             reg.append((Polygon(d["outline"]), None, d["name"]))
+        for q in s["lamps"]:
+            if q.get("wrap"):                                        # the part of a lamp that runs round the corner
+                e = [tuple(self.E[i]) for i in self.rows(q["end"], q["y"])]
+                reg.append((Polygon(e + [(q["wrap"][1], q["y"][1]), (q["wrap"][0], q["y"][0])]), q["mat"], q["tag"]))
         recess = []
         for g in s["side_glass"]:
             inner = Polygon(g["outline"])
             outer = inner.buffer(tw, join_style="mitre", mitre_limit=1.6)
             reg += [(outer, "trim", None), (inner, "glass", None)]
             recess += list(inner.exterior.coords)
+        reg = [r for r in [(q, m, t) if t and t.startswith("light") else (_keep_in(q, room), m, t) for q, m, t in reg] if r[0] is not None]
         up = {self._k(p): 2.5 for p in flares}
         up.update({self._k(p): -1.5 for p in recess})
 
@@ -206,13 +262,15 @@ class Cage:
         lane("cowl", "tail_top", 0.55)
         lane("nose_bottom", "grille_bottom", 0.6)
         lane("tail_bottom", "rear_bottom", 0.55)
+        if s.get("bow_power", 2) > 2:                                # tighter corners need one more line to turn on
+            lane("nose_bottom", "hood_front", 0.84); lane("tail_top", "rear_bottom", 0.84)
         reg, dent = [], {}
 
         def pane(pts, mat, tag=None, trim=True, sink=1.5):
             inner = Polygon(pts)
             if trim:
                 full = Polygon(pts + [(u, -v) for u, v in pts[::-1]])  # buffer the mirrored whole so v = 0 stays open
-                reg.append((full.buffer(tw, join_style="mitre", mitre_limit=1.6), "trim", None))
+                reg.append((full.buffer(tw, join_style="mitre", mitre_limit=1.6).intersection(dom), "trim", None))
             reg.append((inner, mat, tag))
             for p in pts:
                 if p[1] > 0:
@@ -221,31 +279,36 @@ class Cage:
         ws = s["windscreen"]
         ub, ut = self.u_at("cowl", "roof_front", ws["bottom"]), self.u_at("cowl", "roof_front", ws["top"])
         pane([(ub, 0), (ub, self.width_at(ub) - ws["inset"][0]), (ut, self.width_at(ut) - ws["inset"][1]), (ut, 0)], "glass")
-        h = s["hatch"]
-        i0, i1 = self.idx["roof_rear"], self.idx["tail_ridge"]
+        h = s["hatch"]; lid = h.get("name", "hatch")
+        i0, i1 = self.idx[h.get("from", "roof_rear")], self.idx[h.get("to", "tail_ridge")]
+        low = self.idx[h["narrow_from"]] if "narrow_from" in h else 999
         reg.append((Polygon([(U[i0] + 2, 0)] + [(U[i0] + 2, self.width_at(U[i0] + 2) - h["inset"])]
-                            + [(U[i], self.ye[i] - h["inset"]) for i in range(i0 + 1, i1 + 1)] + [(U[i1], 0)]), None, "hatch"))
-        rg = s["rear_glass"]
-        a, b = self.u_at("roof_rear", "tail_top", rg["top"]), self.u_at("roof_rear", "tail_top", rg["bottom"])
+                            + [(U[i], h["narrow"] if i >= low else self.ye[i] - h["inset"]) for i in range(i0 + 1, i1 + 1)] + [(U[i1], 0)]), None, lid))
+        rg = s["rear_glass"]; base = "glass_base" if "glass_base" in self.idx else "tail_top"
+        a, b = self.u_at("roof_rear", base, rg["top"]), self.u_at("roof_rear", base, rg["bottom"])
         w0, w1, c = rg["half"][0], rg["half"][1], 5
-        pane([(a, 0), (a, w0 - c), (a + c, w0), (b - c, w1), (b, w1 - c), (b, 0)], "glass", "hatch")
+        pane([(a, 0), (a, w0 - c), (a + c, w0), (b - c, w1), (b, w1 - c), (b, 0)], "glass", lid if a > U[i0] else None)
         hd = s["hood"]["half"]
-        i0, i1 = self.idx["hood_front"], self.idx["cowl"]
+        i0, i1 = self.idx["hood_front"], self.idx[s["hood"].get("to", "cowl")]
         reg.append((Polygon([(U[i0], 0)] + [(U[i], hd[0]) for i in range(i0, i1)] + [(U[i1] - 2, hd[1]), (U[i1] - 2, 0)]),
                     None, "hood"))
-        fy = lambda y: self.u_at("grille_bottom", "grille_top", y)
+        at = {"front": lambda y: self.u_at("nose_bottom", "hood_front", y), "rear": lambda y: self.u_at("tail_top", "rear_bottom", y)}
         g = s["grille"]
-        reg.append((Polygon([(fy(g["y"][1]), 0), (fy(g["y"][1]), 98), (fy(g["y"][0]), 98), (fy(g["y"][0]), 0)]), "grille", None))
-        hl = s["headlamp"]
-        y0, y1 = fy(hl["y"][1]), fy(hl["y"][0])
-        lamp = _rounded(y0, y1, hl["v"][0], hl["v"][1], 5) if hl["shape"] == "rounded" else \
-            [(y0, hl["v"][0]), (y1, hl["v"][0]), (y1, hl["v"][1]), (y0, hl["v"][1])]
-        reg.append((Polygon(lamp), "headlight_lens", "light_head"))
-        ry = lambda y: self.u_at("tail_ridge", "tail_bottom", y)
-        lens = {"turn": "indicator_lens", "tail": "taillight_lens", "reverse": "reverse_lens"}
-        for t in s["tail_lamps"]:
-            q = [(ry(t["y"][0]), t["v"][0]), (ry(t["y"][1]), t["v"][0]), (ry(t["y"][1]), t["v"][1]), (ry(t["y"][0]), t["v"][1])]
-            reg.append((Polygon(q), lens[t["kind"]], "light_turn_R" if t["kind"] == "turn" else "light_tail"))
+        for q in [dict(end="front", y=g["y"], v=[0, g.get("panel_v", g["v"] + 1)], v2=[0, g.get("panel_v", g.get("v2", g["v"]) + 1)], mat="grille"), *s.get("panels", [])]:
+            u, (a0, a1), (b0, b1) = at[q["end"]], q["v"], q.get("v2", q["v"])
+            reg.append((Polygon([(u(q["y"][0]), a0), (u(q["y"][0]), a1), (u(q["y"][1]), b1), (u(q["y"][1]), b0)]), q["mat"], None))
+        for q in s["lamps"]:
+            u = at[q["end"]]
+            if q.get("wrap"):
+                r = self.rows(q["end"], q["y"])
+                shape = [(U[i], self.ye[i]) for i in r] + [(U[r[-1]], q["v"][-1]), (U[r[0]], q["v"][0])]
+            elif q.get("shape") == "round":
+                cv, cu, rr = q["center"][0], u(q["center"][1]), q["r"]
+                shape = [(cu + rr * np.cos(t), cv + rr * np.sin(t)) for t in np.arange(12) * np.pi / 6]
+            else:
+                y0, y1 = sorted((u(q["y"][0]), u(q["y"][1])))
+                shape = _rounded(y0, y1, *q["v"], 5) if q.get("shape") == "rounded" else [(y0, q["v"][0]), (y1, q["v"][0]), (y1, q["v"][1]), (y0, q["v"][1])]
+            reg.append((Polygon(shape), q["mat"], q["tag"]))
 
         def strip(p):
             x, v, y = self.lift(*p)
@@ -256,6 +319,9 @@ class Cage:
                 nrm = np.array([a[2], 0, -a[0]]); q = q - nrm / np.linalg.norm(nrm) * k * self.sz * (1 if nrm @ [0, 0, 1] >= 0 else -1)
             return q
 
+        room = Polygon([(u, w - .6) for u, w in zip(U, self.ye)] + [(U[-1], 0), (U[0], 0)])
+        wrapped = {q["tag"] for q in s["lamps"] if q.get("wrap")}
+        reg = [r for r in [(q, m, t) if t in wrapped else (_keep_in(q, room), m, t) for q, m, t in reg] if r[0] is not None]
         row0, row1 = set(), set()
         for t, m, tag in _sheet(dom, lines, reg):
             ids = [B.v(strip(p)) for p in t]
@@ -296,7 +362,7 @@ class Cage:
         for sg, suf in ((1, "L"), (-1, "R")):
             m = [B.v(p * [1, sg, 1]) for p in H.V]
             for f, mat, tag in zip(H.F, H.mat, H.tag):
-                t = tag if tag in (None, "hood", "hatch") else tag + suf if tag[-2:] in ("_F", "_R") else f"{tag}_{suf}"
+                t = tag if tag in (None, "hood", "hatch", "trunk") else tag + suf if tag[-2:] in ("_F", "_R") else f"{tag}_{suf}"
                 f = [m[i] for i in f]
                 B.tri(*(f if sg > 0 else f[::-1]), mat, t)
         return B
@@ -314,6 +380,22 @@ def _ring(F):
     return loop
 
 
+def _span(P):
+    """Smallest-area triangulation of a closed 3D loop, without flattening it."""
+    n = len(P); cost = np.zeros((n, n)); via = np.zeros((n, n), int)
+    for d in range(2, n):
+        for i in range(n - d):
+            j = i + d; k = np.arange(i + 1, j)
+            c = cost[i, k] + cost[k, j] + np.linalg.norm(np.cross(P[k] - P[i], P[j] - P[i]), axis=1)
+            via[i, j] = k[c.argmin()]; cost[i, j] = c.min()
+    out, todo = [], [(0, n - 1)]
+    while todo:
+        i, j = todo.pop()
+        if j - i > 1:
+            k = int(via[i, j]); out.append([i, k, j]); todo += [(i, k), (k, j)]
+    return out
+
+
 def _plate(P):
     """Triangulate a closed 3D loop in its best-fit plane; returns index triples wound like the loop."""
     c = P.mean(0)
@@ -321,6 +403,8 @@ def _plate(P):
     q = np.round((P - c) @ ax.T, 3)
     look = {tuple(p): i for i, p in enumerate(q)}
     area = 0.5 * np.sum(q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1])
+    if not Polygon(q).is_valid or len(look) < len(q):                # bent too far to be flattened, e.g. a lamp round a corner
+        return _span(P)
     out = []
     for t in _cdt(Polygon(q)):
         if _ccw(t) != (area > 0):
@@ -409,11 +493,12 @@ def merge(*solids):
     return np.vstack(V), np.vstack(F), M
 
 
-def wheel(R, rim, w, seg=18):
+def wheel(R, rim, w, seg=18, spokes=0):
     """One closed lathe: tyre with shoulders, dished rim and hub. The outer face looks to +y."""
     h = w / 2
     prof = [(0, .30 * h, "rim"), (.26 * R, .30 * h, "rim"), (.30 * R, .05 * h, "rim_dark"), (rim * .86, .30 * h, "rim"), (rim, .86 * h, "tire"),
             (.93 * R, h, "tire"), (R, .72 * h, "tire"), (R, -.72 * h, "tire"), (.93 * R, -h, "tire"), (rim, -.8 * h, "underbody"), (0, -.5 * h, None)]
+    if spokes: seg = 4 * spokes                                      # alloy: dark gaps between the spokes
     V, F, M = [], [], []
     rows = []
     for r, y, _ in prof:
@@ -426,7 +511,7 @@ def wheel(R, rim, w, seg=18):
             j = (i + 1) % seg
             for t in ((rows[a][i], rows[a + 1][i], rows[a + 1][j]), (rows[a][i], rows[a + 1][j], rows[a][j])):
                 if len(set(t)) == 3:
-                    F.append(t); M.append(prof[a][2])
+                    F.append(t); M.append(("rim" if i % 4 < 2 else "rim_dark") if spokes and a in (1, 2) else prof[a][2])
     V, F = orient(np.array(V, float), np.array(F))
     return V, F, M
 
@@ -454,13 +539,15 @@ def build(spec: dict) -> list[Part]:
                 return np.array([V[:, 0].max(), sg * np.abs(V[k, 1]).max(), V[:, 2].min() + 200])
             panel(d["name"] + sd, 40, hinge, kind="door", hinge_axis=[0, 1, 0])
     panel("hood", 22, lambda V: np.array([V[:, 0].min(), 0, V[V[:, 0] < V[:, 0].min() + 30][:, 2].max()]), kind="hood", hinge_axis=[1, 0, 0])
-    panel("hatch", 28, lambda V: np.array([V[V[:, 2] > V[:, 2].max() - 15][:, 0].max(), 0, V[:, 2].max()]), kind="hatch", hinge_axis=[1, 0, 0])
-    for t in ("light_head_L", "light_head_R", "light_tail_L", "light_tail_R", "light_turn_RL", "light_turn_RR"):
+    lid = s["hatch"].get("name", "hatch")
+    panel(lid, 28, lambda V: np.array([V[V[:, 2] > V[:, 2].max() - 15][:, 0].max(), 0, V[:, 2].max()]), kind=lid, hinge_axis=[1, 0, 0])
+    for t in sorted({t for t in B.tag if t and t.startswith("light")}):
         panel(t, 14, kind="light")
     P("body", np.array(B.V), np.array(B.F), B.mat)
 
     # ---- grille slats and bars follow the bowed nose
-    g = s["grille"]; fy = lambda y: c.u_at("grille_bottom", "grille_top", y)
+    g = s["grille"]; fy = lambda y: c.u_at("nose_bottom", "hood_front", y)
+    gv = lambda y: float(np.interp(y, g["y"], [g["v"], g.get("v2", g["v"])]))
     def bar(vs, ya, yb, out):
         sec = []
         for v in vs:
@@ -468,36 +555,46 @@ def build(spec: dict) -> list[Part]:
             o = np.array([out, 0, 0.])
             sec.append([a - o, b - o, b + o, a + o])
         return (*sweep(sec), "slat")
-    solids = [bar((-g["v"], -g["v"] / 2, 0, g["v"] / 2, g["v"]), y - .9, y + .9, 9) for y in g["slats"]]
-    solids += [bar((k * b - .9, k * b + .9), g["y"][0] + 1, g["y"][1] - 1, 11) for b in g["bars"] for k in (-1, 1)]
-    P("grille_slats", *merge(*solids), parent="body")
+    solids = [bar([k * gv(y) for k in (-1, -.5, 0, .5, 1)], y - .9, y + .9, 9) for y in g["slats"]]
+    solids += [bar((k * b - .9, k * b + .9), g["y"][0] + 1, g["y"][1] - 1, 11) for b in g["bars"] for k in ((-1, 1) if b else (1,))]
+    if solids: P("grille_slats", *merge(*solids), parent="body")
 
     # ---- bumpers: a two-step section swept round the corners
     for end, nm in (("front", "bumper_front"), ("rear", "bumper_rear")):
-        b = s[nm]; y0, y1 = b["y"]; sg = 1 if end == "front" else -1
+        b = s.get(nm)
+        if not b: continue
+        y0, y1 = b["y"]; sg = 1 if end == "front" else -1
         path = np.array([(x, -v) for v, x in b["path"][:0:-1]] + [(x, v) for v, x in b["path"]], float)
         d = np.gradient(path, axis=0)
         nrm = np.c_[-d[:, 1], d[:, 0]]; nrm /= np.linalg.norm(nrm, axis=1)[:, None]
-        cen = np.array([366., 0]); nrm *= np.sign(np.einsum("ij,ij->i", nrm, path - cen))[:, None]
+        cen = np.array([c.x0, 0]); nrm *= np.sign(np.einsum("ij,ij->i", nrm, path - cen))[:, None]
         h = y1 - y0
-        prof = [(-7, y0), (-1, y0), (0, y0 + .08 * h), (0, y0 + .45 * h), (-1.6, y0 + .52 * h), (-1.6, y0 + .92 * h), (-3, y1), (-7, y1)]
+        t = b.get("depth", 7); prof = [(-t, y0), (-1, y0), (0, y0 + .08 * h), (0, y0 + .45 * h), (-1.6, y0 + .52 * h), (-1.6, y0 + .92 * h), (-3, y1), (-t, y1)]
         sec = [[c.mm(p[0] + n[0] * o, p[1] + n[1] * o, y) for o, y in prof] for p, n in zip(path, nrm)]
         V, F = sweep(sec)
-        P(nm, V, F, ["bumper"] * len(F))
+        P(nm, V, F, [b.get("mat", "bumper")] * len(F))
 
-    ft = s["front_turn"]; pth = np.array(s["bumper_front"]["path"], float)
-    for sd, sg in (("L", 1), ("R", -1)):
-        sec = []
-        for v in np.linspace(*ft["v"], 2):
-            x = np.interp(v, pth[:, 0], pth[:, 1])
-            sec.append([c.mm(x + dx, sg * v, y) for dx, y in ((3, ft["y"][0]), (.6, ft["y"][0]), (.6, ft["y"][1]), (3, ft["y"][1]))])
-        V, F = sweep(sec)
-        P(f"light_turn_F{sd}", V, F, ["indicator_lens"] * len(F), tuple(V.mean(0)), extras=dict(kind="light"))
+    ft = s.get("front_turn")
+    if ft:
+        pth = np.array(s["bumper_front"]["path"], float)
+        for sd, sg in (("L", 1), ("R", -1)):
+            sec = []
+            for v in np.linspace(*ft["v"], 2):
+                x = np.interp(v, pth[:, 0], pth[:, 1])
+                sec.append([c.mm(x + dx, sg * v, y) for dx, y in ((3, ft["y"][0]), (.6, ft["y"][0]), (.6, ft["y"][1]), (3, ft["y"][1]))])
+            V, F = sweep(sec)
+            P(f"light_turn_F{sd}", V, F, ["indicator_lens"] * len(F), tuple(V.mean(0)), extras=dict(kind="light"))
     fp = s["front_plate"]
     V, F = hexa(c.mm(fp["x"] + 3, -fp["v"], fp["y"][1]), c.mm(fp["x"], fp["v"], fp["y"][0])); P("plate_front", V, F, ["plate"] * 12)
-    rp = s["rear_plate"]; ry = lambda y: c.u_at("tail_ridge", "tail_bottom", y)
+    rp = s["rear_plate"]; ry = lambda y: c.u_at("tail_top", "rear_bottom", y)
     sec = [[c.mm(*(np.array(c.lift(ry(y), v)) + [o, 0, 0])) for y, o in ((rp["y"][0], -1), (rp["y"][0], 1.2), (rp["y"][1], 1.2), (rp["y"][1], -1))] for v in (-rp["v"], rp["v"])]
-    V, F = sweep(sec); P("plate_rear", V, F, ["plate"] * len(F))
+    V, F = sweep(sec); P("plate_rear", V, F, ["plate"] * len(F), parent=lid if rp["y"][1] < c.C[c.idx[s["hatch"].get("to", "tail_ridge")], 1] else None)
+    for x in s.get("extrusions", []):                                # spoilers and the like: a side-view section pulled across
+        lo, hi = x["v"] if isinstance(x["v"], list) else (-x["v"], x["v"]); top = max(abs(lo), abs(hi))
+        for sg in ((1, -1) if isinstance(x["v"], list) else (1,)):   # a pair of numbers makes a left and a right piece
+            sec = [[c.mm(a + x.get("sweep", 0) * (v / top) ** 2, sg * v, b + x.get("droop", 0) * (v / top) ** 2) for a, b in x["section"]]
+                   for v in np.linspace(lo, hi, x.get("steps", 1) + 1)]
+            V, F = sweep(sec); P(x["name"] + {1: "L", -1: "R"}[sg] * isinstance(x["v"], list), V, F, [x["mat"]] * len(F), parent=x.get("parent"))
 
     # ---- side details
     for sd, sg in (("L", 1), ("R", -1)):
@@ -510,24 +607,33 @@ def build(spec: dict) -> list[Part]:
             for a in range(n):
                 b = (a + 1) % n; F += [[b, a, n + a], [b, n + a, n + b]]
             return (*orient(V, np.array(F)), mat)
-        rs = s.get("rub_strip")
-        if rs:
-            (xa, ya0), (_, ya1) = rs["front"]; (xb, yb0), (xb1, yb1) = rs["rear"]
+        doors = {d["name"]: Polygon(d["outline"]) for d in s.get("doors", [])}
+        for m0, rs in enumerate(s.get("rub_strips", [s["rub_strip"]] if s.get("rub_strip") else [])):
+            (xa, ya0), (_, ya1) = rs["front"]; (xb, yb0), (_, yb1) = rs["rear"]
             top = lambda x: np.interp(x, [xa, xb], [ya0, yb0]); bot = lambda x: np.interp(x, [xa, xb], [ya1, yb1])
-            cuts = [xa]
-            for d in s.get("doors", []):
-                xs = [p[0] for p in d["outline"] if p[1] > 190]; cuts += [min(xs) + 0.2, max(xs)]
-            cuts += [xb]
-            for k in range(len(cuts) - 1):
-                x0, x1 = cuts[k] + .5, cuts[k + 1] - .5
-                door = s["doors"][k // 2]["name"] + sd if k % 2 else None
-                V, F, m = slab([(x0, top(x0)), (x0, bot(x0)), (x1, bot(x1)), (x1, top(x1))], 1.3, "trim")
-                P(f"rub_strip_{k}{sd}", V, F, [m] * len(F), parent=door)
-        hd = s.get("handle")
-        if hd:
+            mid = LineString([(xa, (ya0 + ya1) / 2), (xb, (yb0 + yb1) / 2)]); cuts = {xa, xb}
+            for d in doors.values():
+                if d.intersects(mid):
+                    b = d.intersection(mid).bounds; cuts |= {b[0], b[2]}
+            cuts = sorted(cuts)
+            for k, (x0, x1) in enumerate(zip(cuts, cuts[1:])):
+                x0, x1 = x0 + .5, x1 - .5
+                if x1 - x0 < 3: continue
+                m = Point((x0 + x1) / 2, (top((x0 + x1) / 2) + bot((x0 + x1) / 2)) / 2)
+                door = next((n + sd for n, d in doors.items() if d.contains(m)), None)
+                V, F, m = slab([(x0, top(x0)), (x0, bot(x0)), (x1, bot(x1)), (x1, top(x1))], rs.get("out", 1.3), rs.get("mat", "trim"))
+                P(f"rub_strip_{m0}{k}{sd}", V, F, [m] * len(F), parent=door)
+        for k, hd in enumerate(s.get("handles", [s["handle"]] if s.get("handle") else [])):
             (x0, x1), (y0, y1) = hd["x"], hd["y"]
-            V, F, m = slab([(x0, y0), (x0, y1), (x1, y1), (x1, y0)], 1.8, "trim")
-            P(f"handle_{sd}", V, F, [m] * len(F), parent=s["doors"][0]["name"] + sd)
+            V, F, m = slab([(x0, y0), (x0, y1), (x1, y1), (x1, y0)], 1.8, hd.get("mat", "trim"))
+            P(f"handle_{'FR'[k]}{sd}", V, F, [m] * len(F), parent=s["doors"][k]["name"] + sd)
+        rr = s.get("roof_rail")
+        if rr:                                                       # triangular tube on the roof edge, feet buried in the roof
+            sec = []
+            for x, y in rr["line"]:
+                v = rr["v"] if np.isscalar(rr["v"]) else np.interp(x, *rr["v"])
+                sec.append([c.mm(x, sg * (v - 2.2), y + rr["h"]), c.mm(x, sg * (v + 2.2), y + rr["h"]), c.mm(x, sg * v, y)])
+            V, F = sweep(sec); P(f"roof_rail_{sd}", V, F, [rr.get("mat", "trim")] * len(F))
         rp_ = s.get("repeater")
         if rp_:
             (x0, x1), (y0, y1) = rp_["x"], rp_["y"]
@@ -540,19 +646,19 @@ def build(spec: dict) -> list[Part]:
         bx, by = mi["base"]; hb = c.half(bx, by) - 1
         arm = sweep([[c.mm(bx + dx, sg * hb, by + dy) for dx, dy in ((-3, -2.5), (3, -2.5), (3, 3), (-3, 3))],
                      [c.mm(xm + dx, sg * (v0 + 4), y1 - 1.5 + dy) for dx, dy in ((-2, -2), (2, -2), (2, 1), (-2, 1))]])
+        MM[2:] = [mi.get("mat", "trim")] * 10
         VV, FF, M = merge((V, F, MM), (*arm, "trim"))
         P(f"mirror_{sd}", VV, FF, M, tuple(c.mm(bx, sg * hb, by)), parent=s["doors"][0]["name"] + sd if s.get("doors") else None, extras=dict(kind="mirror", hinge_axis=[0, 1, 0]))
         w = s["wheel"]
         for a in s["arches"]:
-            V, F, M = wheel(w["radius"] * c.sz, w["rim"] * c.sz, w["width"] * c.sy)
+            V, F, M = wheel(w["radius"] * c.sz, w["rim"] * c.sz, w["width"] * c.sy, spokes=w.get("spokes", 0))
             if sg < 0:
                 V = V * [1, -1, 1]; F = F[:, ::-1]
             hub = np.array([(c.x0 - a["axle"][0]) * c.sx, sg * w["track_v"][0 if a["end"] == "F" else 1] * c.sy, w["radius"] * c.sz])
             P(f"wheel_{a['end']}{sd}", V + hub, F, M, tuple(hub), extras=dict(
                 kind="wheel", radius=round(w["radius"] * c.sz / 1000, 4), width=round(w["width"] * c.sy / 1000, 4), spin_axis=[1, 0, 0],
                 steer_axis=[0, 1, 0] if a["end"] == "F" else None, suspension_axis=[0, 1, 0], suspension_travel=[-0.08, 0.06]))
-    hv = s.get("hood_vent")
-    if hv:
+    for k, hv in enumerate(s.get("hood_vents", [s["hood_vent"]] if s.get("hood_vent") else [])):
         (x0, x1), (va, vb) = hv["x"], hv["v"]
         i0, i1 = c.idx["hood_front"], c.idx["cowl"]
         ux = lambda x: float(np.interp(x, c.C[i0:i1 + 1, 0], c.U[i0:i1 + 1]))
@@ -560,7 +666,7 @@ def build(spec: dict) -> list[Part]:
         for v in (va, vb):
             a, b, m = (np.array(c.lift(ux(x), v)) for x in (x0, x1, x0 + 6))
             sec.append([c.mm(*(a + [0, 0, 1])), c.mm(*(b + [0, 0, 1])), c.mm(*(m - [0, 0, 3.5]))])
-        V, F = sweep(sec); P("hood_vent", V, F, ["trim"] * len(F), parent="hood")
+        V, F = sweep(sec); P(f"hood_vent_{k}", V, F, ["trim"] * len(F), parent="hood")
     return parts
 
 

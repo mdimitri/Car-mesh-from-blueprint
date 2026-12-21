@@ -3,10 +3,11 @@ import json, sys, cv2, numpy as np
 from blueprint2mesh.cage import build
 from blueprint2mesh.preview import camera
 g=cv2.imread(sys.argv[1]); s=json.load(open(sys.argv[2])); ps=build(s); sc=s["scale"]
-g=cv2.resize(g,None,fx=2,fy=2,interpolation=cv2.INTER_CUBIC); g=cv2.addWeighted(g,.55,np.full_like(g,255),.45,0)
+k=s.get("image_scale",1)   # landmark units per image pixel
+g=cv2.resize(g,None,fx=2*k,fy=2*k,interpolation=cv2.INTER_CUBIC if k==1 else cv2.INTER_AREA); g=cv2.addWeighted(g,.55,np.full_like(g,255),.45,0)
 # view: (az, image position of world origin at ground, px per mm horizontally/vertically)
 views=s["views"]
-for az,o,kx,ky in ((90,views["side"],1/sc["sx"],1/sc["sz"]),(0,views["front"],1/sc["sy"],1/sc["sz"]),(180,views["rear"],1/sc["sy"],1/sc["sz"]),("top",views["top"],1/sc["sx"],1/sc["sy"])):
+for az,o,kx,ky in ((a,views[n],p,q) for a,n,p,q in ((90,"side",1/sc["sx"],1/sc["sz"]),(0,"front",1/sc["sy"],1/sc["sz"]),(180,"rear",1/sc["sy"],1/sc["sz"]),("top","top",1/sc["sx"],1/sc["sy"])) if n in views):
     for p in ps:
         n=np.cross(p.V[p.F[:,1]]-p.V[p.F[:,0]],p.V[p.F[:,2]]-p.V[p.F[:,0]]); n/=np.linalg.norm(n,axis=1)[:,None]+1e-9
         to=np.array([0,0,1.]) if az=="top" else camera(az,0)[2]

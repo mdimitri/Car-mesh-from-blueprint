@@ -18,8 +18,14 @@ On Windows `start.bat` installs everything, converts new drawings and opens the 
 3. **Export** (`gltf.py`). +Y up, +Z forward, +X left, metres, origin on the ground at the wheelbase centre.
 4. **Check.** `python overlay.py DRAWING LANDMARKS OUT.png` draws the model's edges over the drawing (traced landmarks with `views`).
 
+## Tracing a car
+Copy the closest file in `specs/` (hatchback: Yugo 45, sedans: Yugo 1100 and Audi 90, wagons: Audi A4 and Volvo 850, side and
+top view only: Volvo XC90), replace the numbers and check with `overlay.py`. Optional entries: `lamps` (with `wrap` for a lamp
+that runs round the corner), `panels` (dark intakes), `rub_strips`, `handles`, `roof_rail`, `extrusions` (spoilers,
+overriders), `hood_vents`, and `image_scale` when the landmarks were read on a resized drawing.
+
 ## Nodes
-`body`, `door_FL/FR(/RL/RR)`, `hood`, `hatch` (origin = hinge), `wheel_FL/FR/RL/RR` (origin = wheel centre, axle X; suspension
+`body`, `door_FL/FR(/RL/RR)`, `hood`, `hatch` or `trunk` (origin = hinge), `wheel_FL/FR/RL/RR` (origin = wheel centre, axle X; suspension
 travel in extras), `mirror_L/R`, `light_head_L/R`, `light_tail_L/R`, `light_turn_FL/FR/RL/RR`, `bumper_front/rear`.
-Materials: paint, glass, trim, underbody, bumper, grille, slat, plate, tire, rim, rim_dark, mirror and the lamp lenses. Glass is
+Materials: paint, glass, trim, underbody, bumper, grille, slat, plate, chrome, tire, rim, rim_dark, mirror and the lamp lenses. Glass is
 opaque: there is no interior.

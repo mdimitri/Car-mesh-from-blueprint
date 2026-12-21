@@ -4,7 +4,7 @@ Outline, body widths, wheels and side windows are measured on the drawing; lamps
 typical positions. Good for a first look; correct the written .landmarks.json for a faithful car."""
 from __future__ import annotations
 import numpy as np
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 from .analyze import Vehicle
 
 PX = 6.5  # mm per landmark unit
@@ -50,7 +50,9 @@ def autotrace(v: Vehicle) -> dict:
     st(x[r0], y[r0], -4, "roof_front", .025 * h)
     for k in np.linspace(r0, r1, 5)[1:-1].astype(int): st(x[k], y[k], 0, None, .03 * h)
     st(x[r1], y[r1], 1, "roof_rear", .025 * h)
-    st(x[deck], y[deck], 5, "tail_top", .01 * h)
+    boot = deck < e1 - 8                                                             # a deck behind the rear window
+    if boot: st(x[deck], y[deck], 5, "glass_base", .01 * h); st(x[e1], y[e1] + 1, 5, "tail_top", .01 * h)
+    else: st(x[deck], y[deck], 5, "tail_top", .01 * h)
     st(tx - 1, max(ty, y[deck]) + 6, 5, "tail_ridge"); st(tx - 3, bump[0], 5, "tail_bottom")
     st(tx - 6, bump[1], 5); st(tx - 16, floor, 5, "rear_bottom")
     E = {d["n"]: d for d in o if "n" in d}
@@ -63,7 +65,7 @@ def autotrace(v: Vehicle) -> dict:
     glass = []
     for w in v.windows:
         p = Polygon([((L - a) / PX, -z / PX) for a, z in w]).buffer(0).intersection(side.buffer(-5))
-        p = p.simplify(1.0) if not p.is_empty else p
+        p = p.convex_hull.simplify(1.0) if not p.is_empty else p
         if p.geom_type == "Polygon" and p.area > 150: glass.append({"outline": [[round(a, 1), round(b, 1)] for a, b in list(p.exterior.coords)[:-1]]})
     glass.sort(key=lambda g: min(p[0] for p in g["outline"]))
     glass = [g for i, g in enumerate(glass) if all(not Polygon(g["outline"]).buffer(3).intersects(Polygon(k["outline"])) for k in glass[:i])]
@@ -71,20 +73,26 @@ def autotrace(v: Vehicle) -> dict:
     fa = max(arches, key=lambda a: a["end"] == "F"); ra = max(arches, key=lambda a: a["end"] == "R")
     lo, hi = fa["axle"][0] + fa["a"] + 9, ra["axle"][0] - ra["a"] - 9
     doors = []
-    if glass:
-        g = np.array(glass[0]["outline"]); a, b = max(lo, min(g[:, 0].min() - 8, lo + 20)), min(hi, g[:, 0].max() + 6)
-        hull = Polygon([(a, sill), (a, belt + 6), *[(q, roof(q) + 6) for q in np.linspace(max(g[:, 0].min() + 2, a + 2), b, 5)], (b, sill)]).buffer(0)
-        hull = hull.union(Polygon(g).buffer(4, join_style="mitre")).intersection(side.buffer(-3)).intersection(Polygon([(0, sill), (0, -999), (9999, -999), (9999, sill)]))
-        if hull.geom_type == "Polygon" and all(not hull.buffer(3).intersects(Polygon(k["outline"])) for k in glass[1:]):
-            doors = [{"name": "door_F", "outline": [list(p) for p in list(hull.simplify(.8).exterior.coords)[:-1]]}]
+    keep = side.buffer(-4)
+    for a in arches: keep = keep.difference(Point(a["axle"]).buffer(1).buffer(max(a["a"], a["b"]) + 8))
+    G = [np.array(g["outline"]) for g in glass]
+    inside = [i for i, g in enumerate(G) if g[:, 0].min() < hi and .5 * (g[:, 0].min() + g[:, 0].max()) < ra["axle"][0] - .3 * ra["a"]][:2]
+    cut = [max(lo, min(G[0][:, 0].min() - 8, lo + 20))] if inside else []
+    for i in inside:
+        cut.append(.5 * (G[i][:, 0].max() + G[i + 1][:, 0].min()) if i + 1 < len(G) else G[i][:, 0].max() + 7)
+        a, b = cut[-2] + .4, cut[-1] - .4
+        d = Polygon([(a, sill - 1), (a, -999), (b, -999), (b, sill - 1)]).intersection(keep)
+        d = max(getattr(d, "geoms", [d]), key=lambda q: q.area).simplify(.7)
+        if d.contains(Polygon(G[i]).buffer(2.4, join_style="mitre")):
+            doors.append({"name": "door_F" if i == inside[0] else "door_R", "outline": [list(p) for p in list(d.exterior.coords)[:-1]]})
     hd = .56 * W; lv, lh = [.62 * wn, .93 * wn], [gt + .12 * (gb - gt), gt + .85 * (gb - gt)]
-    q = lambda t: tt + t * (tb - tt); wsb = E["cowl"]["c"][1]; wst = E["roof_front"]["c"][1]; rgt, rgb = E["roof_rear"]["c"][1], E["tail_top"]["c"][1]
+    q = lambda t: tt + t * (tb - tt); wsb = E["cowl"]["c"][1]; wst = E["roof_front"]["c"][1]; rgt, rgb = E["roof_rear"]["c"][1], E["glass_base" if boot else "tail_top"]["c"][1]
     inner = min(np.interp(-.9 * h, [p[0] for p in width], [p[1] for p in width]), W) - 9
     r = v.wheels[0]["r"] / PX if v.wheels else .22 * h
     spec = dict(_comment="Landmarks estimated automatically; units are 6.5 mm.", scale=dict(x0=sum(a["axle"][0] for a in arches) / len(arches), ground=0, sx=PX, sy=PX, sz=PX),
         floor=floor, body_width_by_height=width, plan_half_width=plan, outline=o, sill=sill, arches=arches, doors=doors, side_glass=glass, trim_width=2.2,
-        crease=[E["grille_top"]["e"], E["tail_ridge"]["e"]],
-        wheel=dict(radius=r, width=.5 * r, track_v=[.86 * W, .86 * W], rim=.68 * r), hood=dict(half=[hd, hd]), hatch=dict(inset=7),
+        crease=[E["grille_top"]["e"], *[[a, max(roof(a) + .05 * h, belt + .04 * h)] for a in (x[f0] + .06 * (tx - nx), x[cowl], .5 * (nx + tx), tx - .12 * (tx - nx))], E["tail_ridge"]["e"]],
+        wheel=dict(radius=r, width=.5 * r, track_v=[.86 * W, .86 * W], rim=.68 * r), hood=dict(half=[hd, hd]), hatch={"name": "trunk", "from": "glass_base", "inset": 7} if boot else dict(inset=7),
         windscreen=dict(top=wst + 3.5, bottom=wsb - 2.5, inset=[8, 6]), rear_glass=dict(top=rgt + .18 * (rgb - rgt), bottom=rgt + .8 * (rgb - rgt), half=[inner - 4, inner]),
         headlamp=dict(shape="rounded", v=lv, y=lh), grille=dict(v=lv[0] - 3, y=[gt + 1.5, gb - 1.5], slats=[gt + k * (gb - gt) for k in (.3, .5, .7)], bars=[]),
         tail_lamps=[dict(kind="turn", v=[.72 * wt, .93 * wt], y=[q(.15), q(.5)]), dict(kind="tail", v=[.72 * wt, .93 * wt], y=[q(.5), q(.85)]),
