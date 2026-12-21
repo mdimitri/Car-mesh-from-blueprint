@@ -248,12 +248,23 @@ paintMat.onBeforeCompile = (sh) => {
       float fr = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, uColB, smoothstep(0.08, 0.8, fr)), uCham);`);
 };
-function setupPaint() {          // swap the body material for the shared, switchable paint material
+const paint2Mat = new THREE.MeshPhysicalMaterial({ name: 'paint2', color: 0xffffff });
+function setupPaint() {          // swap body materials for the shared, switchable paint materials
+  let authored = null, authored2 = null;
+  const swap = (x) => {
+    if (PAINT_RE.test(x.name)) { authored ||= x.color.clone(); return paintMat; }
+    if (/^paint2$/i.test(x.name)) { authored2 ||= x.color.clone(); return paint2Mat; }
+    return x;
+  };
   holder.traverse((m) => {
     if (!m.isMesh) return;
-    if (Array.isArray(m.material)) m.material = m.material.map((x) => (PAINT_RE.test(x.name) ? paintMat : x));
-    else if (PAINT_RE.test(m.material.name)) m.material = paintMat;
+    m.material = Array.isArray(m.material) ? m.material.map(swap) : swap(m.material);
   });
+  // start from the colours the model was built with
+  if (authored) $('paint').value = '#' + authored.getHexString(THREE.SRGBColorSpace);
+  if (authored2) $('accent').value = '#' + authored2.getHexString(THREE.SRGBColorSpace);
+  $('accentCtl').style.display = authored2 ? '' : 'none';
+  $('finish').value = 'metallic'; delete $('finish').dataset.keep;
 }
 function applyFinish() {
   let key = $('finish').value, a = $('paint').value, b = $('paint2').value;
@@ -267,6 +278,9 @@ function applyFinish() {
   paintMat.userData.colB.value.set($('paint2').value);
   paintMat.userData.cham.value = key === 'chameleon' ? 1 : 0;
   paintMat.needsUpdate = true;
+  Object.assign(paint2Mat, FINISHES[key === 'chameleon' ? 'metallic' : key]);
+  paint2Mat.color.set($('accent').value);
+  paint2Mat.needsUpdate = true;
 }
 const applyPaint = applyFinish;
 
@@ -372,6 +386,7 @@ $('lights').onclick = (e) => { state.lights = !state.lights; e.target.classList.
 $('hazard').onclick = (e) => { state.hazard = !state.hazard; e.target.classList.toggle('on', state.hazard); };
 $('steer').oninput = (e) => { state.steer = +e.target.value; };
 $('paint').oninput = () => { $('finish').dataset.keep = '1'; applyFinish(); };
+$('accent').oninput = () => applyFinish();
 $('paint2').oninput = () => { $('finish').dataset.keep = '1'; applyFinish(); };
 $('finish').onchange = () => { delete $('finish').dataset.keep; applyFinish(); };
 $('smooth').addEventListener('click', (e) => {
@@ -446,9 +461,14 @@ $('search').oninput = () => buildList(state.list);
 
 async function main() {
   resize();
+  renderer.debug.onShaderError = (gl, prog, vs, fs) => {
+    $('hud').textContent = 'Shader error (paint finish): ' + (gl.getProgramInfoLog(prog) || '').slice(0, 200);
+    console.error(gl.getProgramInfoLog(prog));
+    paintMat.userData.cham.value = 0;
+  };
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  $('hud').textContent = 'GPU: ' + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown');
+  $('hud').textContent = 'viewer v3 · GPU: ' + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown');
   let list = await loadManifest();
   $('empty').style.display = list.length ? 'none' : 'block';
   if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder', brand: 'Demo' }];

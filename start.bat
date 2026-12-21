@@ -54,6 +54,8 @@ if exist fit.py (
 
 rem ---- 4. viewer --------------------------------------------------------------
 echo Starting viewer...
+rem stop any older viewer server still holding the port, so the new code is served
+for /f "tokens=5" %%p in ('netstat -aon ^| findstr ":8765 " ^| findstr LISTENING') do taskkill /f /pid %%p >nul 2>&1
 start "Vehicle library server" /min "%VPY%" viewer\serve.py output 8765
 timeout /t 2 /nobreak >nul
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
