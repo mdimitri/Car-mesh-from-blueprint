@@ -1,6 +1,6 @@
 # Short traces
 
-One file per drawing, named like the drawing. All lengths are centimetres: x from the nose, z above the ground, v from the centre line.
+`traces.json` has one line per drawing, named like the drawing. All lengths are centimetres: x from the nose, z above the ground, v from the centre line.
 The program measures the outline, widths, wheels and plan shape from the drawing; the trace adds what a program cannot tell apart.
 
 | key | meaning |

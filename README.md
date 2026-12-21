@@ -19,7 +19,7 @@ On Windows `start.bat` installs everything, converts new drawings and opens the 
 4. **Check.** `python overlay.py DRAWING LANDMARKS OUT.png` draws the model's edges over the drawing (traced landmarks with `views`).
 
 ## Short traces
-Most cars use a short trace in `traces/` (centimetres, about 40 numbers, see `traces/README.md`). `measure.py` straightens the
+Most cars use a short trace in `traces.json` (centimetres, about 40 numbers, see `TRACES.md`). `measure.py` straightens the
 sheet and measures outline, widths, wheels and plan shape; `trace.py` joins both into the full landmark set. Drawings in
 `input/auto` are converted when they have a trace.
 
