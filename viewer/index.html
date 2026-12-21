@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vehicle Library</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#10131a; --panel:#171b24ee; --line:#2a3040; --text:#dfe5f0; --dim:#8d97ab; --accent:#4da3ff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--text);
+    font:13px/1.4 system-ui,Segoe UI,Roboto,sans-serif; user-select:none; }
+  canvas#view { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  #side { position:fixed; left:0; top:0; bottom:0; width:260px; background:var(--panel); border-right:1px solid var(--line);
+    display:flex; flex-direction:column; backdrop-filter:blur(8px); }
+  #side h1 { font-size:14px; margin:0; padding:16px 16px 10px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+  #list { flex:1; overflow:auto; padding:0 8px 8px; }
+  .veh { padding:10px 12px; border-radius:8px; cursor:pointer; border:1px solid transparent; margin-bottom:4px; }
+  .veh:hover { background:#222836; }
+  .veh.sel { background:#1f2a40; border-color:var(--accent); }
+  .veh b { display:block; font-size:14px; }
+  .veh span { color:var(--dim); font-size:12px; }
+  #info { padding:10px 16px; border-top:1px solid var(--line); color:var(--dim); font-size:12px; white-space:pre-line; }
+  #bar { position:fixed; left:276px; right:16px; top:12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; pointer-events:none; }
+  #bar > * { pointer-events:auto; }
+  button, .seg { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.on { background:#1f2a40; border-color:var(--accent); }
+  .seg { display:flex; padding:0; overflow:hidden; cursor:default; }
+  .seg button { border:0; border-radius:0; background:transparent; }
+  .seg button.on { background:#25416b; }
+  label.ctl { display:flex; align-items:center; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:5px 10px; }
+  input[type=range] { width:90px; } input[type=color] { width:28px; height:22px; border:0; background:none; padding:0; }
+  #tip { position:fixed; pointer-events:none; background:#000c; padding:4px 8px; border-radius:6px; font-size:12px; display:none; }
+  #hint { position:fixed; left:276px; bottom:12px; color:var(--dim); font-size:12px; text-shadow:0 1px 2px #000; }
+  #hud { position:fixed; right:16px; bottom:12px; color:var(--dim); font-size:12px; text-align:right; text-shadow:0 1px 2px #000; }
+  #empty { position:fixed; left:276px; right:0; top:50%; text-align:center; color:var(--dim); display:none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="side">
+  <h1>Vehicle library</h1>
+  <div id="list"></div>
+  <div id="info"></div>
+</div>
+<div id="bar">
+  <div class="seg" id="shading">
+    <button data-m="solid" class="on">Solid</button>
+    <button data-m="overlay">Mesh</button>
+    <button data-m="wire">Wire</button>
+  </div>
+  <button id="openAll">Open all</button>
+  <button id="closeAll">Close all</button>
+  <button id="lights">Lights</button>
+  <button id="hazard">Hazard</button>
+  <label class="ctl">Steer <input type="range" id="steer" min="-35" max="35" value="0"></label>
+  <label class="ctl">Paint <input type="color" id="paint" value="#b3202a"></label>
+  <button id="reset">Reset view</button>
+  <button id="full">Fullscreen (F)</button>
+</div>
+<div id="tip"></div>
+<div id="hint">Drag: orbit · Right-drag: pan · Wheel: zoom · Click doors, hood, trunk, mirrors, wheels, lights</div>
+<div id="hud"></div>
+<div id="empty">No vehicles in the library yet — showing the built-in demo car.</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

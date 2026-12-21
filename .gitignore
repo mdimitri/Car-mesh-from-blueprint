@@ -6,3 +6,4 @@ output/
 *.obj
 .venv/
 __pycache__/
+*.bin
