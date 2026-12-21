@@ -73,6 +73,24 @@ def _arch_lift(v: Vehicle, x: float) -> float:
     return z
 
 
+def _section(v: Vehicle, x: float):
+    """Cross-section parameters at station x: roof z, half width, arch-lifted side z, shoulder z, cabin factor, roof taper."""
+    H, zf = v.height, v.z_floor
+    zt = max(float(np.interp(x, v.xs, v.z_top)), zf + 0.14 * H)
+    hw = max(float(np.interp(x, v.xs, v.half_w)), 0.25 * v.width / 2)
+    z2 = max(zf + 0.05 * H, _arch_lift(v, x))
+    zs = min(v.z_belt, zt - 0.06 * H)
+    zs = max(zs, z2 + 0.04 * H)
+    zs = min(zs, zt - 0.03 * H)
+    f = float(np.clip((zt - zs) / max(v.z_top.max() - v.z_belt, 1.0), 0.0, 1.0)) if zt > v.z_belt else 0.0
+    if v.profile_z is not None:
+        pf = lambda z: float(np.interp(z, v.profile_z, v.profile_w))
+        c = float(np.clip(pf(zt - 0.025 * H) / max(pf(zs), 1e-3), 0.5, 1.0)) if f > 0 else 0.96
+    else:
+        c = 1 - f * (1 - v.roof_ratio) if f > 0 else 0.93
+    return zt, hw, z2, zs, f, c
+
+
 def build_body(v: Vehicle):
     H = v.height
     xs = _stations(v, tol_z=0.012 * H, tol_w=0.008 * v.width)
@@ -80,18 +98,7 @@ def build_body(v: Vehicle):
     ztm = v.z_top.max()
     rings, f_cab = [], []
     for x in xs:
-        zt = max(float(np.interp(x, v.xs, v.z_top)), zf + 0.14 * H)
-        hw = max(float(np.interp(x, v.xs, v.half_w)), 0.25 * v.width / 2)
-        z2 = max(zf + 0.05 * H, _arch_lift(v, x))
-        zs = min(v.z_belt, zt - 0.06 * H)
-        zs = max(zs, z2 + 0.04 * H)
-        zs = min(zs, zt - 0.03 * H)
-        f = float(np.clip((zt - zs) / max(ztm - v.z_belt, 1.0), 0.0, 1.0)) if zt > v.z_belt else 0.0
-        if v.profile_z is not None:
-            pf = lambda z: float(np.interp(z, v.profile_z, v.profile_w))
-            c = float(np.clip(pf(zt - 0.025 * H) / max(pf(zs), 1e-3), 0.5, 1.0)) if f > 0 else 0.96
-        else:
-            c = 1 - f * (1 - v.roof_ratio) if f > 0 else 0.93
+        zt, hw, z2, zs, f, c = _section(v, x)
         half = [(0, zf), (0.74 * hw, zf), (hw, z2), (hw, zs), (hw * c, zt - 0.025 * H), (hw * c * 0.55, zt), (0, zt)]
         pts = half + [(-y, z) for y, z in half[5:0:-1]]          # right side up, then left side back down
         rings.append(pts); f_cab.append(f)
@@ -111,8 +118,6 @@ def build_body(v: Vehicle):
             seg_side = j in (3, 8) and min(f_cab[i], f_cab[i + 1]) > 0.1 and not on_pillar
             slope = abs(np.interp(xs[i + 1], v.xs, v.z_top) - np.interp(xs[i], v.xs, v.z_top)) / max(xs[i + 1] - xs[i], 1)
             top_glass = j in (4, 5, 6, 7) and slope > 0.3 and max(f_cab[i], f_cab[i + 1]) > 0.3 and zt_ok(v, xs[i])
-            if seg_side or top_glass:
-                mat = 2                                              # window band / windscreen / tailgate glass
             fmat += [mat, mat]
     # end caps (fan around the centroid keeps them planar and watertight)
     for i, flip in ((0, True), (n - 1, False)):
@@ -124,6 +129,7 @@ def build_body(v: Vehicle):
     mesh = trimesh.Trimesh(V, np.array(faces), process=False)
     trimesh.repair.fix_normals(mesh)
     # fix_normals can reorder nothing but may flip faces; re-derive materials by face centroid is unnecessary
+    v.stations = xs
     return mesh, np.array(fmat), xs
 
 
@@ -194,7 +200,10 @@ def build_parts(v: Vehicle, body: trimesh.Trimesh):
             parts.append(Part(f"light_turn_{'F' if end == 'front' else 'R'}{side}", turn, "indicator_lens"))
         # bumper: a separate closed shell proud of the end face
         bw = 2 * w_end * 0.97
-        bz0, bz1 = zf + 0.03 * H, zf + 0.03 * H + 0.15 * H
+        bz0, bz1 = 0.25 * H, 0.35 * H
+        if end == 'front':
+            gw = max(2 * (ly - lw_ / 2) - 12, 0.2 * w_end)
+            parts.append(Part('grille', box((46, gw, lh_ * 0.9), (x - 3, 0, lzc)), 'grille'))
         parts.append(Part(f"bumper_{end}", box((110, bw, bz1 - bz0), (x - sgn * (55 - 35), 0, (bz0 + bz1) / 2)), "bumper"))
     # mirrors sit at the base of the A-pillar
     zmax = v.z_top.max()
@@ -209,9 +218,113 @@ def build_parts(v: Vehicle, body: trimesh.Trimesh):
         m = trimesh.util.concatenate([housing, stalk])
         hinge = (x_ws - 5, sy * y_edge, z_m - 40)                    # where the stalk meets the body
         parts.append(Part(f"mirror_{side}", m, "mirror", pivot=hinge, extras=dict(kind="mirror", fold_axis=[0, 0, 1])))
+    parts += build_glass(v)
     for p in parts:
         if len(p.mesh.faces):
             trimesh.repair.fix_normals(p.mesh)
             # store geometry relative to its node pivot
             p.mesh.apply_translation(-np.array(p.pivot))
     return parts
+
+
+# ---------------------------------------------------------------- glass panes
+def _wall_y(v, x, z):
+    """Wall half-width at (x, z) exactly as the lofted body has it: station profiles blended linearly in x."""
+    st = v.stations
+    i = int(np.clip(np.searchsorted(st, x) - 1, 0, len(st) - 2))
+    t_x = float(np.clip((x - st[i]) / max(st[i + 1] - st[i], 1e-6), 0, 1))
+    ys = []
+    for xi in (st[i], st[i + 1]):
+        zt, hw, z2, zs, f, c = _section(v, xi)
+        top = zt - 0.025 * v.height
+        t = float(np.clip((z - zs) / max(top - zs, 1.0), 0, 1))
+        ys.append(hw * (1 - t * (1 - c)))
+    return (1 - t_x) * ys[0] + t_x * ys[1]
+
+
+def _roof_z(v, x, y):
+    """Body surface height on the roof/bonnet at lateral position y (crown is flat, then drops to the roof edge)."""
+    st = v.stations
+    i = int(np.clip(np.searchsorted(st, x) - 1, 0, len(st) - 2))
+    t_x = float(np.clip((x - st[i]) / max(st[i + 1] - st[i], 1e-6), 0, 1))
+    zs_ = []
+    for xi in (st[i], st[i + 1]):
+        zt, hw, z2, zs, f, c = _section(v, xi)
+        y0, y1 = 0.55 * c * hw, c * hw
+        k = float(np.clip((abs(y) - y0) / max(y1 - y0, 1.0), 0, 1))
+        zs_.append(zt - k * 0.025 * v.height)
+    return (1 - t_x) * zs_[0] + t_x * zs_[1]
+
+
+def _prism(outer, inner):
+    """Closed prism from two matching (n,3) rings (convex or concave polygons, triangulated by earcut)."""
+    import mapbox_earcut as ec
+    n = len(outer)
+    P = np.vstack([outer, inner])
+    # triangulate in the plane that best fits the polygon (drop the axis with the least spread)
+    ax = int(np.argmin(np.ptp(outer, 0)))
+    uv = np.delete(outer, ax, 1).astype(np.float64)
+    tri = ec.triangulate_float64(uv, np.array([n], dtype=np.uint32)).reshape(-1, 3)
+    faces = [t for t in tri] + [t[::-1] + n for t in tri]
+    for i in range(n):
+        j = (i + 1) % n
+        faces += [(i, j, j + n), (i, j + n, i + n)]
+    m = trimesh.Trimesh(P, np.array(faces), process=False)
+    trimesh.repair.fix_normals(m)
+    return m
+
+
+def build_glass(v: Vehicle):
+    parts, H = [], v.height
+    for k, poly in enumerate(v.windows):
+        for side, sy in (("L", 1), ("R", -1)):
+            poly = [(x, min(z, _section(v, x)[0] - 0.035 * H)) for x, z in poly]
+            out = np.array([[x, sy * (_wall_y(v, x, z) + 4), z] for x, z in poly])
+            inn = np.array([[x, sy * (_wall_y(v, x, z) - 30), z] for x, z in poly])
+            parts.append(Part(f"glass_side_{side}{k}", _prism(out, inn), "glass"))
+    zmax = float(v.z_top.max())
+    for end, sgn in (("front", 1), ("rear", -1)):
+        # base of the glass: where the slope leaves the bonnet / tailgate; top: just under the roof edge
+        dense = np.linspace(0, v.length, 800)           # the *built* roofline (station polyline), not the raw silhouette
+        zbody = np.interp(dense, v.stations, [_section(v, x)[0] for x in v.stations])
+        xs_ = dense if end == "rear" else dense[::-1]
+        zs_ = zbody if end == "rear" else zbody[::-1]
+        zt_ = zmax - 0.05 * H
+        step = 12                                       # ~ 12 samples = 50 mm: the glass starts where the slope turns steep
+        grad = (zs_[step:] - zs_[:-step]) / (np.abs(xs_[step:] - xs_[:-step]) + 1e-9)
+        s0 = int(0.04 * len(grad))                      # ignore the nose / tail faces themselves
+        thr = next((t for t in (0.7, 0.5) if (grad[s0:] > t).any() and s0 + int(np.argmax(grad[s0:] > t)) < len(zs_) * 0.4), None)
+        if thr is None:
+            continue
+        i0 = s0 + int(np.argmax(grad[s0:] > thr))
+        i0 = min(i0 + step // 2, len(zs_) - 1)
+        zb = float(zs_[i0]) + 0.02 * H
+        i0, i1 = int(np.argmax(zs_ >= zb)), int(np.argmax(zs_ >= zt_))
+        if i1 <= i0:
+            continue
+        rows = []
+        for zk in np.linspace(zb, zt_, 7):                       # follow the built roofline row by row
+            j = min(int(np.argmax(zs_ >= zk)), len(zs_) - 1)
+            xk = float(xs_[j])
+            j2 = min(j + 6, len(zs_) - 1); j1 = max(j - 6, 0)
+            sl = (zs_[j2] - zs_[j1]) / (xs_[j2] - xs_[j1] + 1e-9)
+            nk = np.array([-sl, 0, 1.0]); nk /= np.linalg.norm(nk)
+            zt_k, hw_k, _, _, _, c_k = _section(v, xk)
+            yh = min(hw_k * _roof_scale(v, zk) - 95, 0.8 * c_k * hw_k)
+            rows.append((xk, yh, zk, nk))
+        pts, nrm = [], []
+        for xk, yh, zk, nk in rows:                              # up the left edge ...
+            pts.append((xk, -yh, min(zk, _roof_z(v, xk, 0.0)))); nrm.append(nk)
+        for xk, yh, zk, nk in rows[::-1]:                        # ... and back down the right edge
+            pts.append((xk, yh, min(zk, _roof_z(v, xk, 0.0)))); nrm.append(nk)
+        pts, nrm = np.array(pts), np.array(nrm)
+        out = pts + nrm * 8
+        inn = pts - nrm * 40
+        parts.append(Part("windshield" if end == "front" else "rear_glass", _prism(out, inn), "glass"))
+    return parts
+
+
+def _roof_scale(v, z):
+    if v.profile_z is None:
+        return v.roof_ratio
+    return float(np.interp(z, v.profile_z, v.profile_w))

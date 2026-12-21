@@ -112,6 +112,9 @@ class Vehicle:
     profile_z: np.ndarray = None   # front-view half-width profile (mm height -> ratio to the shoulder width)
     profile_w: np.ndarray = None
     pillars: list = field(default_factory=list)  # (x0, x1) mm ranges of roof pillars in the side window band
+    windows: list = field(default_factory=list)  # side windows: polygons [(x_mm, z_mm)]
+    screens: dict = field(default_factory=dict)  # 'front'/'rear' -> polygon [(y_mm, z_mm)] (windscreen / tailgate glass)
+    grille: tuple = None                         # (width_mm, z_centre, height_mm)
     lamps: dict = field(default_factory=dict)    # 'front'/'rear' -> [(y/half_w, z_mm, w/half_w, h_mm)] (right-hand side, y>0)
 
 
@@ -186,6 +189,8 @@ def extract_vehicle(views: dict[str, View], length_mm: float, nose: str = "left"
     if fv is not None:
         veh.profile_z, veh.profile_w = _front_profile(fv, veh)
     veh.pillars = _find_pillars(side, nose, veh, s)
+    veh.windows = _find_side_windows(side, nose, veh, s)
+
     for end, role in (("front", "front"), ("rear", "rear")):
         if role in views:
             veh.lamps[end] = _find_lamps(views[role], veh)
@@ -284,3 +289,65 @@ def _find_wheels(z_bot, z_top, xs, s):
     if wheels:
         wheels[-1]["front"] = True
     return wheels
+
+
+def _holes(ink):
+    cnts, hier = cv2.findContours(ink.copy(), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    return [c for c, h in zip(cnts, hier[0]) if h[3] >= 0]
+
+
+def _poly(c, eps=0.02):
+    ap = cv2.approxPolyDP(c, eps * cv2.arcLength(c, True), True)[:, 0, :].astype(float)
+    return ap
+
+
+def _find_side_windows(side: View, nose: str, v: Vehicle, s: float):
+    """Window panes = enclosed outlines in the glasshouse of the side drawing."""
+    ink = side.ink[:, ::-1] if nose == "left" else side.ink
+    zmax = v.z_top.max()
+    out = []
+    for c in _holes(ink):
+        x, y, w, h = cv2.boundingRect(c)
+        zc = (side.ground - (y + h / 2)) * s
+        zlo = (side.ground - (y + h)) * s
+        if cv2.contourArea(c) < 0.012 * ink.shape[0] * ink.shape[1] or w * h > 0.2 * ink.shape[0] * ink.shape[1]:
+            continue
+        if zlo < v.z_belt - 0.05 * v.height or zc < v.z_belt or zc > zmax:
+            continue
+        p = _poly(c)
+        if len(p) < 3 or len(p) > 10:
+            continue
+        out.append([((px + 0.5) * s, (side.ground - py) * s) for px, py in p])
+    return out
+
+
+def _find_screen(fv: View, v: Vehicle):
+    """Windscreen / rear glass: the biggest enclosed outline in the upper part of the front or rear drawing."""
+    ink = fv.ink
+    h, w = ink.shape
+    sf = v.height / h
+    best, area = None, 0
+    for c in _holes(ink):
+        x, y, ww, hh = cv2.boundingRect(c)
+        zc = (h - (y + hh / 2)) * sf
+        a = cv2.contourArea(c)
+        if zc > 0.62 * v.height and ww > 0.35 * w and hh > 0.12 * h and a > area:
+            best, area = c, a
+    if best is None:
+        return None
+    p = _poly(best, 0.015)
+    return [((px - w / 2) * sf, (h - py) * sf) for px, py in p]
+
+
+def _find_grille(fv: View, v: Vehicle):
+    ink = fv.ink
+    h, w = ink.shape
+    sf = v.height / h
+    best, area = None, 0
+    for c in _holes(ink):
+        x, y, ww, hh = cv2.boundingRect(c)
+        zc = (h - (y + hh / 2)) * sf
+        a = ww * hh
+        if abs(x + ww / 2 - w / 2) < 0.1 * w and 0.2 * v.height < zc < 0.55 * v.height and 0.2 * w < ww < 0.6 * w and hh < 0.25 * h and a > area:
+            best, area = (ww * sf, zc, hh * sf), a
+    return best

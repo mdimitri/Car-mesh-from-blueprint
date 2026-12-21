@@ -33,11 +33,28 @@ def render(scene, path, size=520):
                 sh = 0.35 + 0.65 * max(0.0, float(n @ (R @ light)))
                 tris.append((t[:, 2].mean(), t, col * sh))
         img = np.full((size, size, 3), 245, np.uint8)
+        zb = np.full((size, size), -1e9)
         k = 0.85 * size / ext
-        for _, t, col in sorted(tris, key=lambda x: x[0]):
-            pts = np.c_[size / 2 + t[:, 0] * k, size / 2 - t[:, 1] * k].astype(np.int32)
-            cv2.fillConvexPoly(img, pts, tuple(int(255 * x) for x in col[::-1]), cv2.LINE_AA)
-            cv2.polylines(img, [pts], True, (60, 60, 60), 1, cv2.LINE_AA)
+        for _, t, col in tris:
+            p = np.c_[size / 2 + t[:, 0] * k, size / 2 - t[:, 1] * k]
+            x0, y0 = np.floor(p.min(0)).astype(int); x1, y1 = np.ceil(p.max(0)).astype(int)
+            x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, size - 1), min(y1, size - 1)
+            if x1 < x0 or y1 < y0:
+                continue
+            d = (p[1, 1] - p[2, 1]) * (p[0, 0] - p[2, 0]) + (p[2, 0] - p[1, 0]) * (p[0, 1] - p[2, 1])
+            if abs(d) < 1e-9:
+                continue
+            gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+            l0 = ((p[1, 1] - p[2, 1]) * (gx - p[2, 0]) + (p[2, 0] - p[1, 0]) * (gy - p[2, 1])) / d
+            l1 = ((p[2, 1] - p[0, 1]) * (gx - p[2, 0]) + (p[0, 0] - p[2, 0]) * (gy - p[2, 1])) / d
+            l2 = 1 - l0 - l1
+            inside = (l0 >= -0.01) & (l1 >= -0.01) & (l2 >= -0.01)
+            depth = l0 * t[0, 2] + l1 * t[1, 2] + l2 * t[2, 2]
+            sub = zb[y0:y1 + 1, x0:x1 + 1]
+            m = inside & (depth > sub)
+            sub[m] = depth[m]
+            img[y0:y1 + 1, x0:x1 + 1][m] = (np.clip(col, 0, 1)[::-1] * 255).astype(np.uint8)
+        # outlines of creases are skipped on purpose: the shaded render shows true surface relationships
         cv2.putText(img, label, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 1)
         tiles.append(img)
     cv2.imwrite(path, np.vstack([np.hstack(tiles[:2]), np.hstack(tiles[2:])]))
