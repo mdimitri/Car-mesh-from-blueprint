@@ -1,0 +1,202 @@
+"""Blueprint analysis: find the orthographic views, extract silhouettes and vehicle parameters."""
+from __future__ import annotations
+from dataclasses import dataclass, field
+import cv2
+import numpy as np
+from scipy.ndimage import median_filter
+
+
+@dataclass
+class View:
+    role: str                 # side | front | top | rear
+    box: tuple                # x, y, w, h in image px
+    ground: float             # ground row, in mask rows (can lie below the mask)
+    mask: np.ndarray          # filled silhouette, cropped to the tight bbox of the body
+
+
+def _silhouette(ink: np.ndarray, open_px: int = 9) -> np.ndarray:
+    """Fill the outer contour of a line drawing; thin dimension lines/arrows are opened away."""
+    closed = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    pad = cv2.copyMakeBorder(closed, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=0)
+    ff = pad.copy()
+    cv2.floodFill(ff, np.zeros((ff.shape[0] + 2, ff.shape[1] + 2), np.uint8), (0, 0), 2)
+    filled = (ff != 2).astype(np.uint8)[2:-2, 2:-2]
+    filled = cv2.morphologyEx(filled, cv2.MORPH_OPEN, np.ones((open_px, open_px), np.uint8))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(filled)
+    if n < 2:
+        raise RuntimeError("empty silhouette")
+    k = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+    return (lab == k).astype(np.uint8)
+
+
+def _cut_at_ground(crop: np.ndarray):
+    """Drop the ground line and everything below it (dimension lines, text)."""
+    w = crop.shape[1]
+    lines = cv2.morphologyEx(crop, cv2.MORPH_OPEN, np.ones((1, max(5, int(0.3 * w))), np.uint8))
+    rows = np.where(lines.any(1))[0]
+    if len(rows) == 0:
+        return crop, None
+    out = crop.copy()
+    start = rows[-1]
+    while start - 1 in rows:   # last cluster of long lines = the ground line
+        start -= 1
+    out[start:] = 0            # ground row itself is removed too: tyres then end on the ground
+    return out, int(start)
+
+
+def detect_views(gray: np.ndarray, layout: dict | None = None) -> dict[str, View]:
+    """Locate side/front/top/rear views. `layout` may give boxes explicitly: {role: [x,y,w,h]}."""
+    ink = (gray < 140).astype(np.uint8)
+    if layout:
+        boxes = {r: tuple(b) for r, b in layout.items()}
+    else:
+        d = cv2.dilate(ink, np.ones((5, 5), np.uint8))
+        n, _, st, _ = cv2.connectedComponentsWithStats(d, connectivity=8)
+        big = [tuple(st[i, :4]) for i in range(1, n) if st[i, 4] > 0.02 * ink.size * 0.25 and st[i, 2] > 60 and st[i, 3] > 60]
+        big.sort(key=lambda b: -b[2] * b[3])
+        big = big[:4]
+        if len(big) < 2:
+            raise RuntimeError("could not find drawing views; pass --layout JSON")
+        boxes = _assign_roles(big)
+    views = {}
+    for role, (x, y, w, h) in boxes.items():
+        crop = ink[y:y + h, x:x + w]
+        ground = None
+        if role == "side":
+            crop, ground = _cut_at_ground(crop)
+        sil = _silhouette(crop)
+        ys, xs = np.where(sil)
+        x0, y0 = x + xs.min(), y + ys.min()
+        views[role] = View(role, (x0, y0, xs.max() - xs.min() + 1, ys.max() - ys.min() + 1),
+                           float((ground if ground is not None else ys.max() + 1) - ys.min()),
+                           sil[ys.min():ys.max() + 1, xs.min():xs.max() + 1])
+    return views
+
+
+def _assign_roles(boxes):
+    """Standard layout: side top-left, front top-right, top-view below the side view, rear bottom-right.
+    Also copes with 3-view sheets (side/front/top)."""
+    bs = sorted(boxes, key=lambda b: b[0] + b[2] / 2)
+    # side view: widest box; top view: widest box overlapping it in x but lower
+    wide = sorted(boxes, key=lambda b: -b[2])
+    side = min(wide[:2], key=lambda b: b[1]) if len(wide) > 1 else wide[0]
+    out = {"side": side}
+    rest = [b for b in boxes if b != side]
+    topv = [b for b in rest if b[2] > 0.6 * side[2] and b[1] > side[1] + side[3] * 0.5]
+    if topv:
+        out["top"] = max(topv, key=lambda b: b[2])
+        rest.remove(out["top"])
+    rest.sort(key=lambda b: b[1])
+    if rest:
+        out["front"] = rest[0]
+    if len(rest) > 1:
+        out["rear"] = rest[1]
+    return out
+
+
+@dataclass
+class Vehicle:
+    """Everything the mesher needs, in millimetres. x forward, y left, z up (ground z=0)."""
+    length: float
+    width: float
+    height: float
+    xs: np.ndarray            # dense x samples (0 = rear end, length = nose)
+    z_top: np.ndarray
+    half_w: np.ndarray
+    z_floor: float
+    z_belt: float
+    roof_ratio: float         # roof half width / body half width
+    wheels: list = field(default_factory=list)   # dicts: x, z, r, w, front(bool)
+
+
+def _smooth(a, k):
+    k = max(3, int(k) | 1)
+    return median_filter(a, size=k, mode="nearest")
+
+
+def extract_vehicle(views: dict[str, View], length_mm: float, nose: str = "left",
+                    width_mm: float | None = None, height_mm: float | None = None) -> Vehicle:
+    side = views["side"]
+    # x must grow toward the nose: a nose-left drawing is mirrored
+    sm = side.mask[:, ::-1] if nose == "left" else side.mask
+    h_px, w_px = sm.shape
+    s = length_mm / w_px                           # mm per pixel
+    ground = side.ground
+    has = sm.any(0)
+    top_row = np.where(has, sm.argmax(0), h_px)
+    z_top = np.clip((ground - top_row) * s, 0, None)
+    z_top = _smooth(z_top, w_px * 0.02)
+    height = height_mm or ground * s
+    xs = (np.arange(w_px) + 0.5) * s
+    bot_row = np.where(has, h_px - 1 - sm[::-1].argmax(0), 0)
+    z_bot = (ground - bot_row - 1) * s
+
+    wheels = _find_wheels(z_bot, z_top, xs, s)
+    axle_x = sorted(w["x"] for w in wheels)
+
+    # ---- floor height: median underside between the wheel arches
+    if len(wheels) >= 2:
+        r = max(w["r_arch"] for w in wheels)
+        sel = (xs > axle_x[0] + r) & (xs < axle_x[-1] - r)
+        seg = z_bot[sel]
+    else:
+        seg = z_bot
+    z_floor = float(np.median(seg))
+
+    # ---- plan view half width, resampled onto the same x grid
+    top = views["top"].mask
+    top = top[:, ::-1] if nose == "left" else top
+    tw_px = top.shape[1]
+    ts = length_mm / tw_px
+    rows = top.sum(0).astype(float)
+    # symmetric about the centre line: use the larger side of the centre row for robustness
+    centre = top.shape[0] / 2
+    up = np.array([centre - (np.where(top[:, c])[0].min() if top[:, c].any() else centre) for c in range(tw_px)])
+    dn = np.array([(np.where(top[:, c])[0].max() if top[:, c].any() else centre) - centre for c in range(tw_px)])
+    hw = np.minimum(up, dn) * ts * 0.5 + np.maximum(up, dn) * ts * 0.5   # mean; mirrors/wipers get averaged down
+    hw = _smooth(hw, tw_px * 0.03)
+    if width_mm:
+        hw *= (width_mm / 2) / hw.max()
+    half_w = np.interp(xs, (np.arange(tw_px) + 0.5) * ts, hw)
+    # near the ends the plan outline is almost a point; keep a sensible minimum for a closed, flat end
+    half_w = np.maximum(half_w, 0.30 * half_w.max() * 0 + 0.0)
+
+    # ---- front view: roof width relative to body width (tumblehome) + belt line
+    roof_ratio, z_belt = 0.82, z_floor + 0.62 * (height - z_floor)
+    fv = views.get("front") or views.get("rear")
+    if fv is not None:
+        fm = fv.mask
+        fh, fw = fm.shape
+        wrow = fm.sum(1).astype(float)
+        body_rows = slice(0, int(fh * 0.8))               # ignore the wheels/stands at the bottom
+        wmax = wrow[body_rows].max()
+        r_roof = wrow[int(fh * 0.04):int(fh * 0.12)].mean() / wmax
+        roof_ratio = float(np.clip(r_roof, 0.55, 0.95))
+    # belt line: the lowest roof-height point where the cabin starts rising above the hood/trunk
+    zmax = z_top.max()
+    low = np.percentile(z_top[xs < 0.25 * length_mm], 50), np.percentile(z_top[xs > 0.75 * length_mm], 50)
+    z_belt = float(max(min(low[0], low[1]) * 0.98, z_floor + 0.4 * (zmax - z_floor)))
+    return Vehicle(length_mm, 2 * float(half_w.max()), float(height), xs, z_top, half_w, z_floor, z_belt, roof_ratio, wheels)
+
+
+def _find_wheels(z_bot, z_top, xs, s):
+    """Wheel arches show up as gaps in the underside of the side silhouette: columns whose underside
+    is far above the sill line. The arch width gives the wheel size, its centre the axle position."""
+    floor = np.median(z_bot[(xs > 0.3 * xs.max()) & (xs < 0.7 * xs.max())])
+    hi = z_bot > floor + 0.08 * z_top.max()
+    runs, start = [], None
+    for c, v in enumerate(np.append(hi, False)):
+        if v and start is None:
+            start = c
+        elif not v and start is not None:
+            runs.append((start, c - 1)); start = None
+    runs = [r for r in runs if (r[1] - r[0]) * s > 0.12 * xs.max() * 0.5]
+    runs = sorted(sorted(runs, key=lambda r: -(r[1] - r[0]))[:2])
+    wheels = []
+    for a, b in runs:
+        r_arch = (b - a + 1) * s / 2
+        r = r_arch * 0.92
+        wheels.append(dict(x=(a + b + 1) / 2 * s, z=r, r=r, r_arch=r_arch, w=r * 0.72, front=False))
+    if wheels:
+        wheels[-1]["front"] = True
+    return wheels

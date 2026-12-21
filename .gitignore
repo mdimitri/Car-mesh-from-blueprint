@@ -1,0 +1,8 @@
+# models, inputs and environments stay out of git
+input/
+output/
+*.glb
+*.gltf
+*.obj
+.venv/
+__pycache__/

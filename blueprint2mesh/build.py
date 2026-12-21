@@ -1,0 +1,188 @@
+"""Mesh generation: a low-poly lofted body plus separate wheel / lamp / mirror parts."""
+from __future__ import annotations
+from dataclasses import dataclass, field
+import numpy as np
+import trimesh
+from .analyze import Vehicle
+
+RING = 12  # vertices per cross-section
+
+
+@dataclass
+class Part:
+    name: str
+    mesh: trimesh.Trimesh
+    material: str | list          # one material name, or a list of names indexed by `face_material`
+    face_material: np.ndarray | None = None
+    pivot: tuple = (0.0, 0.0, 0.0)   # node origin (mm); geometry is stored relative to it
+    parent: str | None = None
+    extras: dict = field(default_factory=dict)
+
+
+def _rdp(y: np.ndarray, x: np.ndarray, tol: float) -> set[int]:
+    keep = {0, len(y) - 1}
+    stack = [(0, len(y) - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b <= a + 1:
+            continue
+        t = (x[a + 1:b] - x[a]) / (x[b] - x[a])
+        err = np.abs(y[a + 1:b] - (y[a] + t * (y[b] - y[a])))
+        i = int(err.argmax())
+        if err[i] > tol:
+            k = a + 1 + i
+            keep.add(k); stack += [(a, k), (k, b)]
+    return keep
+
+
+def _stations(v: Vehicle, tol_z: float, tol_w: float) -> np.ndarray:
+    idx = _rdp(v.z_top, v.xs, tol_z) | _rdp(v.half_w, v.xs, tol_w)
+    xs = [0.0, v.length] + [float(v.xs[i]) for i in idx]
+    for w in v.wheels:                                  # stations that describe the wheel-arch cut-outs
+        ra = w["r_arch"]
+        xs += [w["x"] + k * ra for k in (-1, -0.8, -0.5, -0.2, 0, 0.2, 0.5, 0.8, 1)]
+    xs = sorted(x for x in xs if 0 <= x <= v.length)
+    out = [xs[0]]
+    for x in xs[1:]:
+        if x - out[-1] > 45:
+            out.append(x)
+    if v.length - out[-1] < 45:
+        out[-1] = v.length
+    return np.array(out)
+
+
+def _arch_lift(v: Vehicle, x: float) -> float:
+    z = 0.0
+    for w in v.wheels:
+        dx = x - w["x"]
+        ra = w["r_arch"] * 1.04
+        if abs(dx) < ra:
+            z = max(z, w["z"] + np.sqrt(ra * ra - dx * dx))
+    return z
+
+
+def build_body(v: Vehicle):
+    H = v.height
+    xs = _stations(v, tol_z=0.012 * H, tol_w=0.008 * v.width)
+    zf = v.z_floor
+    ztm = v.z_top.max()
+    rings, f_cab = [], []
+    for x in xs:
+        zt = max(float(np.interp(x, v.xs, v.z_top)), zf + 0.14 * H)
+        hw = max(float(np.interp(x, v.xs, v.half_w)), 0.25 * v.width / 2)
+        z2 = max(zf + 0.05 * H, _arch_lift(v, x))
+        zs = min(v.z_belt, zt - 0.06 * H)
+        zs = max(zs, z2 + 0.04 * H)
+        zs = min(zs, zt - 0.03 * H)
+        f = float(np.clip((zt - zs) / max(ztm - v.z_belt, 1.0), 0.0, 1.0)) if zt > v.z_belt else 0.0
+        c = 1 - f * (1 - v.roof_ratio) if f > 0 else 0.93
+        half = [(0, zf), (0.74 * hw, zf), (hw, z2), (hw, zs), (hw * c, zt - 0.025 * H), (hw * c * 0.55, zt), (0, zt)]
+        pts = half + [(-y, z) for y, z in half[5:0:-1]]          # right side up, then left side back down
+        rings.append(pts); f_cab.append(f)
+    n = len(xs)
+    V = np.array([[x, y, z] for x, ring in zip(xs, rings) for (y, z) in ring])
+    faces, fmat, uvs = [], [], []
+    for i in range(n - 1):
+        for j in range(RING):
+            a, b = i * RING + j, i * RING + (j + 1) % RING
+            c, d = (i + 1) * RING + (j + 1) % RING, (i + 1) * RING + j
+            faces += [(a, b, c), (a, c, d)]
+            mat = 1
+            if j in (0, 1, RING - 2, RING - 1):
+                mat = 0                                              # underbody + sills
+            seg_side = j in (3, 8) and (f_cab[i] + f_cab[i + 1]) > 0.5
+            slope = abs(np.interp(xs[i + 1], v.xs, v.z_top) - np.interp(xs[i], v.xs, v.z_top)) / max(xs[i + 1] - xs[i], 1)
+            top_glass = j in (4, 5, 6, 7) and slope > 0.25 and min(f_cab[i], f_cab[i + 1]) > 0.12 and zt_ok(v, xs[i])
+            if seg_side or top_glass:
+                mat = 2                                              # window band / windscreen / tailgate glass
+            fmat += [mat, mat]
+    # end caps (fan around the centroid keeps them planar and watertight)
+    for i, flip in ((0, True), (n - 1, False)):
+        ci = len(V)
+        V = np.vstack([V, V[i * RING:(i + 1) * RING].mean(0)])
+        for j in range(RING):
+            a, b = i * RING + j, i * RING + (j + 1) % RING
+            faces.append((a, ci, b) if flip else (a, b, ci)); fmat.append(1)
+    mesh = trimesh.Trimesh(V, np.array(faces), process=False)
+    trimesh.repair.fix_normals(mesh)
+    # fix_normals can reorder nothing but may flip faces; re-derive materials by face centroid is unnecessary
+    return mesh, np.array(fmat), xs
+
+
+def zt_ok(v, x):
+    return np.interp(x, v.xs, v.z_top) > v.z_belt * 0.92
+
+
+def box(size, center=(0, 0, 0), taper=0.0, outward=1):
+    """Closed hexahedron; `taper` pulls the outward x face in (wedge-shaped lamps)."""
+    m = trimesh.creation.box(extents=size)
+    V = m.vertices.copy()
+    if taper:
+        face = V[:, 0] * outward > 0
+        V[face, 1] *= 1 - taper
+        V[face, 2] *= 1 - taper
+    return trimesh.Trimesh(V + np.array(center), m.faces, process=False)
+
+
+def cylinder_y(r, w, seg=16):
+    m = trimesh.creation.cylinder(radius=r, height=w, sections=seg)
+    m.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0]))
+    return m
+
+
+def build_parts(v: Vehicle, body: trimesh.Trimesh):
+    parts = []
+    L, H = v.length, v.height
+    hw = lambda x: float(np.interp(x, v.xs, v.half_w))
+    zf = v.z_floor
+    # ---- wheels: node origin = wheel centre, axle along the car's y axis (glTF X); rim is a child
+    for w in v.wheels:
+        for side, sy in (("L", 1), ("R", -1)):
+            tag = f"{'F' if w['front'] else 'R'}{side}"
+            y = sy * (hw(w["x"]) - 0.5 * w["w"] - 8)
+            hub = (w["x"], y, w["z"])
+            tire = cylinder_y(w["r"], w["w"], 16)
+            rim = cylinder_y(w["r"] * 0.62, w["w"] * 1.04, 8)
+            tire.apply_translation(hub); rim.apply_translation(hub)   # build_parts re-centres on the pivot below
+            parts.append(Part(f"wheel_{tag}", tire, "tire", pivot=hub,
+                              extras=dict(kind="wheel", radius_mm=w["r"], width_mm=w["w"], spin_axis_gltf=[1, 0, 0],
+                                          steerable=bool(w["front"]),
+                                          suspension_travel_mm=[-0.35 * w["r"], 0.25 * w["r"]], suspension_axis=[0, 0, 1])))
+            parts.append(Part(f"rim_{tag}", rim, "rim", pivot=hub, parent=f"wheel_{tag}"))
+    # ---- lamps (separate closed shells, slightly embedded in the end faces)
+    zt0, zt1 = float(np.interp(0, v.xs, v.z_top)), float(np.interp(L, v.xs, v.z_top))
+    for end, x, zt, sgn in (("front", L, zt1, 1), ("rear", 0.0, zt0, -1)):
+        face_h = max(zt, zf + 0.25 * H) - zf
+        w_end = hw(0.93 * L if end == "front" else 0.07 * L)
+        zc = zf + 0.62 * face_h
+        d = 70.0
+        cx = x - sgn * (d / 2 - 20)               # 20 mm proud of the body
+        for side, sy in (("L", 1), ("R", -1)):
+            if end == "front":
+                lamp = box((d, 0.28 * w_end, 0.20 * face_h), (cx, sy * 0.52 * w_end, zc), 0.15, sgn)
+                turn = box((d * 0.9, 0.14 * w_end, 0.10 * face_h), (cx, sy * 0.80 * w_end, zc), 0.1, sgn)
+                parts.append(Part(f"light_head_{side}", lamp, "headlight_lens"))
+            else:
+                lamp = box((d, 0.30 * w_end, 0.17 * face_h), (cx, sy * 0.62 * w_end, zc + 0.05 * face_h), 0.15, sgn)
+                turn = box((d * 0.9, 0.20 * w_end, 0.07 * face_h), (cx, sy * 0.62 * w_end, zc - 0.10 * face_h), 0.1, sgn)
+                parts.append(Part(f"light_tail_{side}", lamp, "taillight_lens"))
+            parts.append(Part(f"light_turn_{'F' if end == 'front' else 'R'}{side}", turn, "indicator_lens"))
+    # mirrors sit at the base of the A-pillar
+    zmax = v.z_top.max()
+    thr = v.z_belt + 0.3 * (zmax - v.z_belt)
+    cand = v.xs[v.z_top >= thr]
+    x_ws = float(cand.max()) if len(cand) else 0.7 * L
+    for side, sy in (("L", 1), ("R", -1)):
+        z_m = v.z_belt + 0.22 * (zmax - v.z_belt)
+        y_edge = hw(x_ws)
+        housing = box((95, 55, 130), (x_ws - 20, sy * (y_edge + 120), z_m), taper=0.25)
+        stalk = box((40, 120, 24), (x_ws - 5, sy * (y_edge + 40), z_m - 40))
+        m = trimesh.util.concatenate([housing, stalk])
+        hinge = (x_ws - 5, sy * y_edge, z_m - 40)                    # where the stalk meets the body
+        parts.append(Part(f"mirror_{side}", m, "mirror", pivot=hinge, extras=dict(kind="mirror", fold_axis=[0, 0, 1])))
+    for p in parts:
+        if len(p.mesh.faces):
+            trimesh.repair.fix_normals(p.mesh)
+            # store geometry relative to its node pivot
+            p.mesh.apply_translation(-np.array(p.pivot))
+    return parts
