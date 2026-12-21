@@ -14,6 +14,15 @@
     display:flex; flex-direction:column; backdrop-filter:blur(8px); }
   #side h1 { font-size:14px; margin:0; padding:16px 16px 10px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
   #list { flex:1; overflow:auto; padding:0 8px 8px; }
+  .brand { margin:6px 0 2px; }
+  .brand > summary { cursor:pointer; padding:6px 8px; color:var(--dim); font-weight:600; letter-spacing:.04em; list-style:none; }
+  .brand > summary::before { content:'\25B8  '; } .brand[open] > summary::before { content:'\25BE  '; }
+  .brand > summary span { float:right; font-weight:400; }
+  select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:3px 6px; font:inherit; }
+  #lightPanel { position:fixed; right:16px; top:60px; width:210px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; display:none; }
+  #lightPanel label { display:flex; justify-content:space-between; align-items:center; margin:4px 0; gap:8px; }
+  #lightPanel input[type=range] { width:110px; }
+  #lightPanel small { color:var(--dim); display:block; margin-top:6px; }
   .veh { padding:10px 12px; border-radius:8px; cursor:pointer; border:1px solid transparent; margin-bottom:4px; }
   .veh:hover { background:#222836; }
   .veh.sel { background:#1f2a40; border-color:var(--accent); }
@@ -40,6 +49,7 @@
 <canvas id="view"></canvas>
 <div id="side">
   <h1>Vehicle library</h1>
+  <input id="search" type="search" placeholder="Search brand or model" style="margin:0 8px 8px;padding:7px 10px;background:#0d1017;color:inherit;border:1px solid var(--line);border-radius:8px;font:inherit">
   <div id="list"></div>
   <div id="info"></div>
 </div>
@@ -54,9 +64,35 @@
   <button id="lights">Lights</button>
   <button id="hazard">Hazard</button>
   <label class="ctl">Steer <input type="range" id="steer" min="-35" max="35" value="0"></label>
-  <label class="ctl">Paint <input type="color" id="paint" value="#b3202a"></label>
+  <label class="ctl">Paint <input type="color" id="paint" value="#b3202a">
+    <select id="finish">
+      <option value="gloss">Gloss</option>
+      <option value="metallic" selected>Metallic</option>
+      <option value="pearl">Pearlescent</option>
+      <option value="candy">Candy</option>
+      <option value="satin">Satin</option>
+      <option value="matte">Matte</option>
+      <option value="chameleon">Chameleon (2 colours)</option>
+      <optgroup label="Chameleon presets">
+        <option value="cham:#3b1c8c:#12a37a">Violet → Green</option>
+        <option value="cham:#0a3fd0:#c0189a">Blue → Magenta</option>
+        <option value="cham:#d9531a:#0f8f9a">Orange → Teal</option>
+        <option value="cham:#b8860b:#1d6a3a">Gold → Emerald</option>
+        <option value="cham:#c0c8d4:#6a2fb0">Silver → Purple</option>
+      </optgroup>
+    </select>
+    <input type="color" id="paint2" value="#1fb58f" title="Second colour (chameleon)"></label>
+  <div class="seg" id="smooth"><button data-s="flat">Flat</button><button data-s="auto" class="on">Auto</button><button data-s="smooth">Smooth</button></div>
+  <button id="lightBtn">Light</button>
   <button id="reset">Reset view</button>
   <button id="full">Fullscreen (F)</button>
+</div>
+<div id="lightPanel">
+  <label>Direction <input type="range" id="lAz" min="-180" max="180" value="35"></label>
+  <label>Height <input type="range" id="lEl" min="3" max="90" value="50"></label>
+  <label>Distance <input type="range" id="lDist" min="0.5" max="3" step="0.05" value="1.5"></label>
+  <label>Intensity <input type="range" id="lInt" min="0" max="5" step="0.1" value="2.2"></label>
+  <small>Or drag the yellow sun handle in the scene.</small>
 </div>
 <div id="tip"></div>
 <div id="hint">Drag: orbit · Right-drag: pan · Wheel: zoom · Click doors, hood, trunk, mirrors, wheels, lights</div>

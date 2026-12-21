@@ -1,11 +1,51 @@
 """Serve the vehicle library viewer.  Usage: python serve.py [library_dir] [port]
 library_dir defaults to ..\\output (any *.glb in it, recursively, shows up in the selector).
-Optional sidecar <name>.json next to a glb: {"name": "...", "sub": "..."}"""
+Optional sidecar <name>.json next to a glb: {"name": "...", "brand": "...", "sub": "..."}"""
 import http.server, json, os, sys, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "output"))
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
+
+BRANDS = ["Alfa Romeo", "Land Rover", "Mercedes-Benz", "Mercedes", "Volkswagen", "Audi", "Volvo", "Zastava", "BMW", "Ford", "Fiat",
+          "Opel", "Renault", "Peugeot", "Citroen", "Toyota", "Honda", "Nissan", "Mazda", "Skoda", "Seat", "Porsche", "Jaguar",
+          "Saab", "Lada", "Dacia", "Chevrolet", "Hyundai", "Kia", "Mitsubishi", "Subaru", "Suzuki", "Lancia", "Mini", "Tesla", "VW"]
+
+import re, struct
+_cache = {}
+def glb_extras(path):
+    """asset.extras (brand/title) from a .glb's JSON chunk, cached by mtime."""
+    try:
+        key = (path, os.path.getmtime(path))
+        if key in _cache: return _cache[key]
+        ex = {}
+        if path.lower().endswith(".glb"):
+            with open(path, "rb") as f:
+                head = f.read(20)
+                if head[:4] == b"glTF" and head[16:20] == b"JSON":
+                    n = struct.unpack("<I", head[12:16])[0]
+                    ex = json.loads(f.read(n)).get("asset", {}).get("extras", {}) or {}
+        _cache[key] = ex
+        return ex
+    except Exception:
+        return {}
+
+def tail_of(stem):
+    t = stem.split("__", 1)[1] if "__" in stem else stem
+    return re.sub(r"^\d{4}-", "", t)
+
+def brand_of(stem):
+    n = tail_of(stem)
+    n = n.replace("_", " ").replace("-", " ").strip()
+    low = n.lower()
+    for b in BRANDS:
+        if low.startswith(b.lower().replace("-", " ")):
+            return b if b != "VW" else "Volkswagen"
+    return (n.split() or ["Other"])[0].capitalize()
+
+def pretty(stem):
+    n = tail_of(stem).replace("_", " ")
+    return n if any(c.isupper() for c in n) else n.replace("-", " ").title()
 
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
@@ -26,9 +66,14 @@ class H(http.server.SimpleHTTPRequestHandler):
                         if os.path.exists(side):
                             try: meta = json.load(open(side, encoding="utf-8"))
                             except Exception: pass
+                        ex = glb_extras(os.path.join(root, f))
+                        if "name" not in meta and ex.get("title"): meta["name"] = ex["title"]
+                        if "brand" not in meta and ex.get("brand"): meta["brand"] = ex["brand"]
                         vehicles.append({"id": rel, "file": rel, "url": "/lib/" + urllib.parse.quote(rel),
-                                         "name": meta.get("name", os.path.splitext(f)[0].replace("_", " ")),
+                                         "name": meta.get("name", pretty(os.path.splitext(f)[0])),
+                                         "brand": meta.get("brand", brand_of(os.path.splitext(f)[0])),
                                          "sub": meta.get("sub", "")})
+            vehicles.sort(key=lambda v: (v["brand"].lower(), v["name"].lower()))
             body = json.dumps({"vehicles": vehicles}).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return

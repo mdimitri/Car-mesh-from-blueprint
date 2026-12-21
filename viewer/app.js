@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { OrbitControls } from './vendor/addons/OrbitControls.js';
 import { GLTFLoader } from './vendor/addons/GLTFLoader.js';
+import { toCreasedNormals } from './vendor/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from './vendor/addons/RoomEnvironment.js';
 import { buildDemoCar } from './demo.js';
 
@@ -40,7 +41,26 @@ controls.screenSpacePanning = true;
 const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
+const light = { az: 35, el: 50, dist: 1.5, base: 8, target: new THREE.Vector3() };
+const sunHandle = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12),
+  new THREE.MeshBasicMaterial({ color: 0xffd23f, fog: false, depthTest: false }));
+sunHandle.renderOrder = 999; sunHandle.visible = false; sunHandle.name = '__sun';
+const sunLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+  new THREE.LineBasicMaterial({ color: 0xffd23f, fog: false, depthTest: false, transparent: true, opacity: 0.6 }));
+sunLine.renderOrder = 998; sunLine.visible = false; sunLine.frustumCulled = false;
+scene.add(sunHandle, sunLine);
+function updateLight() {
+  const az = THREE.MathUtils.degToRad(light.az), el = THREE.MathUtils.degToRad(light.el);
+  const d = light.base * light.dist;
+  sun.position.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).multiplyScalar(d).add(light.target);
+  sun.target.position.copy(light.target);
+  sunHandle.position.copy(sun.position);
+  sunHandle.scale.setScalar(light.base * 0.035);
+  sunLine.geometry.setFromPoints([sun.position, light.target]);
+  sun.shadow.camera.far = d * 3; sun.shadow.camera.updateProjectionMatrix();
+}
 scene.add(new THREE.HemisphereLight(0xaabbdd, 0x222222, 0.4));
 
 // Ground: big flat disc that fades into the fog; faint rings for scale.
@@ -58,7 +78,7 @@ const holder = new THREE.Group();
 scene.add(holder);
 
 const $ = (id) => document.getElementById(id);
-const state = { parts: [], wireMode: 'solid', lights: false, hazard: false, steer: 0, current: null, tris: 0 };
+const state = { smooth: 'auto', parts: [], wireMode: 'solid', lights: false, hazard: false, steer: 0, current: null, tris: 0 };
 
 /* ---------- loading ---------- */
 async function loadManifest() {
@@ -71,7 +91,7 @@ async function loadManifest() {
 
 function clearModel() {
   holder.traverse((o) => {
-    if (o.isMesh || o.isLineSegments) { o.geometry?.dispose(); }
+    if (o.isMesh || o.isLineSegments) { o.geometry?.dispose(); Object.values(o.userData.geos || {}).forEach((g) => g.dispose()); }
   });
   holder.clear();
   state.parts = [];
@@ -96,9 +116,11 @@ async function showVehicle(entry) {
   root.updateMatrixWorld(true);
   prepare(root);
   frame(new THREE.Box3().setFromObject(root));
+  setupPaint();
+  applyNormals();
   applyShading();
-  applyPaint($('paint').value);
-  $('info').textContent = `${entry.name}\n${state.tris.toLocaleString()} triangles\n${state.parts.length} animated parts`;
+  applyFinish();
+  $('info').textContent = `${entry.brand ? entry.brand + ' — ' : ''}${entry.name}\n${state.tris.toLocaleString()} triangles\n${state.parts.length} animated parts`;
   document.querySelectorAll('.veh').forEach((e) => e.classList.toggle('sel', e.dataset.id === entry.id));
 }
 
@@ -109,10 +131,10 @@ function frame(box) {
   controls.maxDistance = r * 12;
   state.home = { pos: new THREE.Vector3(r * 1.1, r * 0.5, r * 1.4), target: new THREE.Vector3(0, size.y * 0.4, 0) };
   scene.fog.near = r * 3; scene.fog.far = r * 14;
-  sun.position.set(r * 2, r * 3, r * 1.5);
-  const s = r * 2.5;
-  Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 0.1, far: r * 10 });
-  sun.shadow.camera.updateProjectionMatrix();
+  light.base = r * 2.2; light.target.set(0, size.y * 0.3, 0);
+  const s = r * 1.6;
+  Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 0.1 });
+  updateLight();
   resetView();
 }
 function resetView() {
@@ -204,13 +226,66 @@ function applyShading() {
   });
 }
 
-function applyPaint(hex) {
-  const c = new THREE.Color(hex);
+/* ---------- paint finishes ---------- */
+const PAINT_RE = /^(paint|body|carpaint)$/i;
+const FINISHES = {
+  gloss:     { metalness: 0.05, roughness: 0.22, clearcoat: 1,   clearcoatRoughness: 0.03, iridescence: 0,   sheen: 0 },
+  metallic:  { metalness: 0.85, roughness: 0.32, clearcoat: 1,   clearcoatRoughness: 0.05, iridescence: 0,   sheen: 0 },
+  pearl:     { metalness: 0.35, roughness: 0.28, clearcoat: 1,   clearcoatRoughness: 0.03, iridescence: 0.9, sheen: 0.6 },
+  candy:     { metalness: 0.75, roughness: 0.12, clearcoat: 1,   clearcoatRoughness: 0.02, iridescence: 0,   sheen: 0 },
+  satin:     { metalness: 0.5,  roughness: 0.5,  clearcoat: 0.3, clearcoatRoughness: 0.35, iridescence: 0,   sheen: 0 },
+  matte:     { metalness: 0.0,  roughness: 0.88, clearcoat: 0,   clearcoatRoughness: 0.5,  iridescence: 0,   sheen: 0 },
+  chameleon: { metalness: 0.9,  roughness: 0.24, clearcoat: 1,   clearcoatRoughness: 0.03, iridescence: 0.25, sheen: 0 },
+};
+const paintMat = new THREE.MeshPhysicalMaterial({ name: 'paint', color: 0xb3202a });
+paintMat.userData.colB = { value: new THREE.Color(0x1fb58f) };
+paintMat.userData.cham = { value: 0 };
+paintMat.onBeforeCompile = (sh) => {
+  sh.uniforms.uColB = paintMat.userData.colB; sh.uniforms.uCham = paintMat.userData.cham;
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 uColB; uniform float uCham;')
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      float fr = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, uColB, smoothstep(0.08, 0.8, fr)), uCham);`);
+};
+function setupPaint() {          // swap the body material for the shared, switchable paint material
   holder.traverse((m) => {
     if (!m.isMesh) return;
-    (Array.isArray(m.material) ? m.material : [m.material]).forEach((mat) => {
-      if (/^(paint|body|carpaint)/i.test(mat.name)) mat.color.copy(c);
-    });
+    if (Array.isArray(m.material)) m.material = m.material.map((x) => (PAINT_RE.test(x.name) ? paintMat : x));
+    else if (PAINT_RE.test(m.material.name)) m.material = paintMat;
+  });
+}
+function applyFinish() {
+  let key = $('finish').value, a = $('paint').value, b = $('paint2').value;
+  const cham = key.startsWith('cham:');
+  if (cham) { [, a, b] = key.split(':'); a = '#' + a.replace('#', ''); b = '#' + b.replace('#', ''); key = 'chameleon'; }
+  if (cham && !$('finish').dataset.keep) { $('paint').value = a; $('paint2').value = b; }
+  Object.assign(paintMat, FINISHES[key]);
+  paintMat.sheenColor.set(0xffffff); paintMat.sheenRoughness = 0.4;
+  paintMat.iridescenceIOR = 1.6; paintMat.iridescenceThicknessRange = [180, 420];
+  paintMat.color.set($('paint').value);
+  paintMat.userData.colB.value.set($('paint2').value);
+  paintMat.userData.cham.value = key === 'chameleon' ? 1 : 0;
+  paintMat.needsUpdate = true;
+}
+const applyPaint = applyFinish;
+
+/* ---------- smooth / flat shading ---------- */
+const SMOOTH = { flat: 0, auto: null, smooth: 60 };
+function applyNormals() {
+  holder.traverse((m) => {
+    if (!m.isMesh || m.name === '__wire') return;
+    const u = m.userData;
+    u.geos ||= {}; u.orig ||= m.geometry;
+    const mode = state.smooth;
+    if (SMOOTH[mode] === null) m.geometry = u.orig;
+    else {
+      // lenses stay as authored; everything else is re-creased (position-welded, angle-limited)
+      u.geos[mode] ||= mode === 'flat'
+        ? (() => { const g = u.orig.index ? u.orig.toNonIndexed() : u.orig.clone(); g.computeVertexNormals(); return g; })()
+        : toCreasedNormals(u.orig, THREE.MathUtils.degToRad(SMOOTH[mode]));
+      m.geometry = u.geos[mode];
+    }
   });
 }
 
@@ -296,11 +371,78 @@ $('closeAll').onclick = () => state.parts.forEach((p) => { if (p.kind === 'hinge
 $('lights').onclick = (e) => { state.lights = !state.lights; e.target.classList.toggle('on', state.lights); };
 $('hazard').onclick = (e) => { state.hazard = !state.hazard; e.target.classList.toggle('on', state.hazard); };
 $('steer').oninput = (e) => { state.steer = +e.target.value; };
-$('paint').oninput = (e) => applyPaint(e.target.value);
+$('paint').oninput = () => { $('finish').dataset.keep = '1'; applyFinish(); };
+$('paint2').oninput = () => { $('finish').dataset.keep = '1'; applyFinish(); };
+$('finish').onchange = () => { delete $('finish').dataset.keep; applyFinish(); };
+$('smooth').addEventListener('click', (e) => {
+  const m = e.target.dataset.s; if (!m) return;
+  state.smooth = m;
+  document.querySelectorAll('#smooth button').forEach((b) => b.classList.toggle('on', b === e.target));
+  applyNormals(); applyShading();
+});
+$('lightBtn').onclick = (e) => {
+  const on = $('lightPanel').style.display !== 'block';
+  $('lightPanel').style.display = on ? 'block' : 'none';
+  e.target.classList.toggle('on', on); sunHandle.visible = sunLine.visible = on;
+};
+for (const [id, key] of [['lAz', 'az'], ['lEl', 'el'], ['lDist', 'dist']]) $(id).oninput = (e) => { light[key] = +e.target.value; updateLight(); };
+$('lInt').oninput = (e) => { sun.intensity = +e.target.value; };
+
+// drag the sun handle over a sphere around the car
+let dragSun = false;
+canvas.addEventListener('pointerdown', (e) => {
+  if (!sunHandle.visible) return;
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  if (ray.intersectObject(sunHandle).length) { dragSun = true; controls.enabled = false; canvas.setPointerCapture(e.pointerId); e.stopImmediatePropagation(); }
+}, true);
+canvas.addEventListener('pointermove', (e) => {
+  if (!dragSun) return;
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const sphere = new THREE.Sphere(light.target, light.base * light.dist);
+  const p = ray.ray.intersectSphere(sphere, new THREE.Vector3()) || ray.ray.closestPointToPoint(light.target, new THREE.Vector3());
+  const d = p.sub(light.target).normalize();
+  light.el = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.asin(d.y)), 3, 90);
+  light.az = THREE.MathUtils.radToDeg(Math.atan2(d.x, d.z));
+  $('lAz').value = light.az; $('lEl').value = light.el; updateLight();
+}, true);
+const endSun = () => { if (dragSun) { dragSun = false; controls.enabled = true; } };
+canvas.addEventListener('pointerup', endSun, true);
+canvas.addEventListener('pointercancel', endSun);
 $('reset').onclick = resetView;
 const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
 $('full').onclick = toggleFull;
 addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') toggleFull(); if (e.key === 'w' || e.key === 'W') $('shading').children[(['solid', 'overlay', 'wire'].indexOf(state.wireMode) + 1) % 3].click(); });
+
+function buildList(list) {
+  const box = $('list');
+  box.innerHTML = '';
+  const groups = new Map();
+  for (const v of list) { const b = v.brand || 'Other'; if (!groups.has(b)) groups.set(b, []); groups.get(b).push(v); }
+  const q = ($('search').value || '').trim().toLowerCase();
+  for (const [brand, items] of groups) {
+    const shown = items.filter((v) => !q || (brand + ' ' + v.name).toLowerCase().includes(q));
+    if (!shown.length) continue;
+    const det = document.createElement('details');
+    det.className = 'brand'; det.dataset.brand = brand;
+    det.open = !!q || (state.current && state.current.brand === brand) || groups.size <= 3;
+    const sum = document.createElement('summary');
+    sum.textContent = brand; const c = document.createElement('span'); c.textContent = shown.length; sum.appendChild(c);
+    det.appendChild(sum);
+    for (const v of shown) {
+      const d = document.createElement('div');
+      d.className = 'veh' + (state.current && state.current.id === v.id ? ' sel' : ''); d.dataset.id = v.id;
+      d.innerHTML = '<b></b><span></span>';
+      d.firstChild.textContent = v.name; d.lastChild.textContent = v.sub || '';
+      if (!v.sub) d.lastChild.remove();
+      d.onclick = () => showVehicle(v);
+      det.appendChild(d);
+    }
+    box.appendChild(det);
+  }
+}
+$('search').oninput = () => buildList(state.list);
 
 async function main() {
   resize();
@@ -309,16 +451,9 @@ async function main() {
   $('hud').textContent = 'GPU: ' + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown');
   let list = await loadManifest();
   $('empty').style.display = list.length ? 'none' : 'block';
-  if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder' }];
-  const box = $('list');
-  for (const v of list) {
-    const d = document.createElement('div');
-    d.className = 'veh'; d.dataset.id = v.id;
-    d.innerHTML = '<b></b><span></span>';
-    d.firstChild.textContent = v.name; d.lastChild.textContent = v.sub || v.file || '';
-    d.onclick = () => showVehicle(v);
-    box.appendChild(d);
-  }
+  if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder', brand: 'Demo' }];
+  state.list = list;
+  buildList(list);
   const want = new URLSearchParams(location.search).get('v');
   await showVehicle(list.find((v) => v.id === want) || list[0]);
   animate();
