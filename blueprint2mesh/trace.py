@@ -23,6 +23,13 @@ def build_spec(t: dict, g) -> dict:
     if t.get("top"):                                                  # corrections of the roof line, e.g. to leave out a roof rack
         for x0, z0, x1, z1 in t["top"]:
             k = (xs >= x0) & (xs <= x1); top[k] = np.interp(xs[k], [x0, x1], [z0, z1])
+    if t.get("chk"):                                                  # frames, aerials and dimension lines in the roof line: keep to the traced points
+        cx = [q[0] if isinstance(q, list) else q for q in t["C"]]; ref = np.interp(xs, cx, [z for _, z in t["E"]]); d = top - ref; k = (xs >= cx[0]) & (xs <= cx[-1])
+        bad = k & ((d < -4) | (d > 15)); good = k & ~bad; fill = np.full(len(xs), 3.)
+        if good.sum() > 8: fill = np.clip(np.interp(xs, xs[good], d[good]), 1, 7)
+        top[bad] = (ref + fill)[bad]
+        if t.get("sm"):                                               # a roof line too broken to follow: an even curve over the traced points
+            q = np.clip((xs - cx[2]) / max(cx[3] - cx[2], 1), 0, 1); top[k] = (ref + 2.5 + 14 * q * (1 - q))[k]
     T = lambda x: float(np.interp(x, xs, top))
     wh = [tuple(w) for w in t.get("wh", st["wheels"])]; axles, x_mid = wh, (wh[0][0] + wh[-1][0]) / 2; cab = t.get("cab")
     if cab:                                                           # a truck: the shell ends behind the cab, everything else comes from K
@@ -150,6 +157,22 @@ def build_spec(t: dict, g) -> dict:
             "RT": ("rear", "indicator_lens", "light_turn_R"), "RR": ("rear", "reverse_lens", "light_tail"), "FG": ("front", "headlight_lens", "light_fog")}
     half = lambda x, z: float(np.interp(-z, [q[0] for q in width], [q[1] for q in width]) + np.interp(x, p[:, 0], p[:, 1]) - pm)
     lamps = [clear(_items(q, *lens[k])) for k in lens for q in t.get(k, [])]
+    for key, cir, tgt in (("Hp", "Hr", "light_head"), ("Rp", "Rr", "light_tail")):       # the lamp as it is drawn in the front or rear view
+        first = next((q for q in lamps if q["tag"] == tgt), None)
+        if first is None: continue
+        if t.get(cir): first["spots"] = [[q[0], -q[1], q[2], q[3] if len(q) > 3 else ""] for q in t[cir]]
+        if not t.get(key): continue
+        pg = Polygon([(v, -z) for v, z in t[key]]).buffer(0)
+        if not first.get("wrap"):
+            for n in ("center", "r", "inner_y"): first.pop(n, None)
+            q = list(pg.exterior.coords)[:-1]; first.update(shape="poly", points=[list(k) for k in q], y=[pg.bounds[1], pg.bounds[3]], v=[0, 0]); continue
+        front = first["end"] == "front"; ed = [half(d["e"][0], d["e"][1]) for d in o if (d["e"][0] < mid) == front and pg.bounds[1] - 2 < d["e"][1] < pg.bounds[3] + 2] or [W - 6]
+        vc = min(pg.bounds[2] - 2.5, max(min(ed) - 2, pg.bounds[0] + 5)); cut = pg.intersection(Polygon([(-99, -400), (vc, -400), (vc, 99), (-99, 99)])); cut = max(getattr(cut, "geoms", [cut]), key=lambda k: k.area)
+        q = [tuple(k) for k in list(cut.exterior.coords)[:-1]]; on = sorted((k for k in q if abs(k[0] - vc) < 1e-6), key=lambda k: k[1]); a, b = on[0], on[-1]
+        if b[1] - a[1] < 3: a, b = (vc, (a[1] + b[1]) / 2 - 1.5), (vc, (a[1] + b[1]) / 2 + 1.5)
+        i = q.index(on[-1]); q = q[i:] + q[:i]; j = q.index(on[0]); path = q[1:j] if j > 1 else q[:0:-1][:len(q) - j - 1]
+        if len(path) < 2 and len(q) - j - 1 > len(path): path = q[:j:-1]
+        dx = first["wrap"]; first.update(y=[a[1], b[1]], v=[vc, vc], wrap=dx, contour=[[v, y] for v, y in path]); first.pop("inner_y", None); first.pop("wrap_y", None); clear(first)
     for key, k, tgt in (("ht", "T", "light_head"), ("rt", "RT", "light_tail"), ("rr", "RR", "light_tail")):
         if t.get(key):
             wh_, at = t[key]; first = next(q for q in lamps if q["tag"] == tgt)
@@ -176,7 +199,9 @@ def build_spec(t: dict, g) -> dict:
     if t.get("lid", 1):
         nar = t.get("ld", min(inner or [.8 * W]) - 1.5); s0 = t.get("ls") or ("glass_base" if sedan and not t.get("lift") else "roof_rear")
         spec["hatch"] = dict(name="hatch" if s0 == "roof_rear" else "trunk", to="tail_bottom", inset=t.get("li", 6), narrow_from=t.get("nf", "tail_ridge"), narrow=nar, **{"from": s0})
-    if t.get("bed"): spec["bed"] = dict(wall=t["bed"][0], depth=t["bed"][1] * 10)
+    if t.get("bed"): spec["bed"] = dict(wall=t["bed"][0], depth=t["bed"][1] * 10, **(dict(end=t["bed"][2]) if len(t["bed"]) > 2 else {}))
+    if t.get("lx") and "hatch" in spec: spec["hatch"]["x0"] = t["lx"]
+    if t.get("soft"): spec["soft"] = [E[2][0] + 1, E[4 if sedan else -1][0] + 6, -(t["soft"] if t["soft"] > 1 else belt + 4)]
     G = t.get("G"); spec["lamps"] = lamps
     if G:
         vt, vb, a, b = G if len(G) == 4 else (G[0], G[0], G[1], G[2]); sty = t.get("Gs", "h4"); n = int(sty[1:] or 4)
@@ -215,10 +240,10 @@ def build_spec(t: dict, g) -> dict:
     mi = t.get("mi", [gx + 9, belt + 9]); mv = t.get("mv", [W + 3, W + 20]); mh = t.get("mh", 6.5)
     if mi: spec["mirror"] = dict(base=[mi[0], -(belt + .5)], arm_v=0, housing_v=mv, housing_y=[-mi[1] - mh, -mi[1] + mh], x=[mi[0] - 5, mi[0] + 6], mat=t.get("mm", "paint"))
     if t.get("rl"):
-        q = t["rl"]; x0, x_1 = (q if isinstance(q, list) else (C[2] + 12, C[3] - 12)); n = np.linspace(x0, x_1, 6)
-        Ez = lambda x: float(np.interp(x, [k["e"][0] for k in o], [-k["e"][1] for k in o])) if False else T(x)
-        v = lambda x: half(x, T(x) - 5) - 5
-        spec["roof_rail"] = dict(v=[[x0, x_1], [v(x0), v(x_1)]], h=2.4, mat=t.get("rm", "trim"), line=[[x0 - 4, -T(x0) + 2.5]] + [[float(x), -T(x) - 1.6] for x in n] + [[x_1 + 4, -T(x_1) + 2.5]])
+        q = t["rl"]; x0, x_1 = (q if isinstance(q, list) else (C[2] + 24, C[3] - 8)); n = np.linspace(x0, x_1, 6)
+        ez = lambda x: float(np.interp(x, [k["e"][0] for k in o], [-k["e"][1] for k in o])); v = lambda x: half(x, ez(x)) - 5
+        fit = np.polyfit(n, [.22 * T(x) + .78 * ez(x) for x in n], 2); Z = lambda x: float(np.polyval(fit, x))      # the rail lies on the edge of the roof
+        spec["roof_rail"] = dict(v=[[x0, x_1], [v(x0), v(x_1)]], h=2.4, mat=t.get("rm", "trim"), line=[[x0 - 4, -Z(x0) + 2.5]] + [[float(x), -Z(x) - 3.2] for x in n] + [[x_1 + 4, -Z(x_1) + 2.5]])
     if t.get("rp"): x, z = t["rp"]; spec["repeater"] = dict(x=[x - 2.5, x + 2.5], y=[-z - 1.4, -z + 1.4])
     ex = []
     if t.get("sp"): ex.append(dict(name="spoiler", v=t.get("spv", .62 * W), steps=4, droop=1.5, sweep=-4, mat="paint", parent=spec.get("hatch", {}).get("name"), section=[[x, -z] for x, z in t["sp"]]))

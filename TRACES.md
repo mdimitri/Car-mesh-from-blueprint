@@ -11,6 +11,9 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `top`, `nz`, `tz`, `w`, `p`, `W` | corrections of roof line, nose, tail, half width by height, half width by length, full width |
 | `g`, `d`, `dn` | side windows; door edges (x at the belt, x at the sill); door names |
 | `H`, `T`, `FG`, `R`, `RT`, `RR` | head, turn, fog, tail, rear turn and reverse lamps: `[v, z, radius]`, `[v0, v1, z0, z1]`, or `[v, v, z0, z1, z0, z1, x0, x1]` when it runs round the corner |
+| `Hp`, `Rp` | outline of the head and tail lamp as drawn in the front and rear view, `[[v, z], ...]` |
+| `Hr`, `Rr` | round lamps drawn inside it, `[v, z, radius]`, with `"t"` for a turn signal; without them the reflectors take the shape of the glass |
+| `soft`, `sm`, `chk` | folding top; even roof curve; ignore frames and aerials above the roof |
 | `ht`, `rt`, `rr` | the turn or reverse cell inside a lamp: `["outer", v]`, `["above", z]`, `["below", z]` |
 | `G`, `Gs`, `P`, `PR`, `BF`, `BR` | grille, slats, dark openings front and rear, bumpers |
 | `ws`, `rg`, `hh`, `ld`, `lz`, `lid`, `bed` | windscreen, rear glass, hood width, lid width and lower edge, no lid, pick-up bed `[wall, depth]` |

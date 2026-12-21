@@ -138,7 +138,11 @@ def measure(st, t):
     for e in ("front", "rear"):
         if e not in st: continue
         q = st[e][1] > 127; q = q[np.clip(((top - zs) * S).astype(int), 0, q.shape[0] - 1)]; c = q.shape[1] // 2
-        a = (~q[:, c:]).argmax(1) / S; b = (~q[:, :c][:, ::-1]).argmax(1) / S; a[a == 0] = 115; b[b == 0] = 115; ws += [a, b]
+        a = (~q[:, c:]).argmax(1) / S; b = (~q[:, :c][:, ::-1]).argmax(1) / S; 
+        if t.get("chk"):                                              # rows above the roof of a view say nothing about its width
+            ok = np.where((a > 8) & (b > 8))[0]
+            if len(ok): a[ok[-1] + 1:] = a[ok[-1]]; b[ok[-1] + 1:] = b[ok[-1]]
+        a[a == 0] = 115; b[b == 0] = 115; ws += [a, b]
     if ws:
         w = med(np.sort(np.array(ws), axis=0)[len(ws) // 4], 3); zw = zs.astype(float)
         w = _runs(zw, w, belt - t.get("mir", [10, 26])[0], belt + t.get("mir", [10, 26])[1])

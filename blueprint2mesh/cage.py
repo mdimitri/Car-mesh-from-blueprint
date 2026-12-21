@@ -135,6 +135,28 @@ class Cage:
         self.ye = np.array([self.half(*p) for p in self.E])
         d = np.linalg.norm(np.diff(self.C, axis=0), axis=1)
         self.U = np.r_[0, np.cumsum(d)]
+        new = []                                                     # where a lamp meets the outline between two stations, both sheets need the point
+        for q in spec["lamps"]:
+            if not q.get("wrap"): continue
+            for p in np.array(self.lamp_side(q).exterior.coords)[:-1]:
+                if np.hypot(*(self.E - p).T).min() < .02: continue
+                for i, (a, b) in enumerate(zip(self.E[:-1], self.E[1:])):
+                    t = float((p - a) @ (b - a) / max((b - a) @ (b - a), 1e-9))
+                    if 0 < t < 1 and np.hypot(*(a + t * (b - a) - p)) < .02: new.append((i + t, i, t)); break
+        if new:
+            out = []; ol = spec["outline"]
+            for i, a in enumerate(ol):
+                out.append(a); last = 0
+                for _, j, t in sorted(new):
+                    if j != i or t - last < 1e-3: continue
+                    b = ol[i + 1]; last = t; out.append({k: [a[k][0] + t * (b[k][0] - a[k][0]), a[k][1] + t * (b[k][1] - a[k][1])] for k in "ec"})
+            self.__init__(dict(spec, outline=out))
+
+    def lamp_side(self, q):
+        """The part of a lamp that runs round the corner, in the side view."""
+        e = [tuple(self.E[i]) for i in self.rows(q["end"], q["y"])]; wy = q.get("wrap_y", q["y"])
+        poly = Polygon(e + [(q["wrap"][1], wy[1]), (q["wrap"][0], wy[0])]).buffer(0); full = Polygon([tuple(p) for p in self.E]).buffer(0)
+        poly = poly.intersection(full); return max(getattr(poly, "geoms", [poly]), key=lambda k: k.area)
 
     @staticmethod
     def _end(ol, x):
@@ -195,6 +217,13 @@ class Cage:
         o = np.argsort(ys)
         return float(np.interp(y, ys[o], us[o]))
 
+    def u_view(self, end, v, y):
+        """Strip coordinate of the point drawn at (v, y) in the front or rear view."""
+        i, j = (0, self.idx["cowl"]) if end == "front" else (self.idx["roof_rear"], len(self.U) - 1)
+        us = np.linspace(self.U[i], self.U[j], 160); ys = np.array([self.lift(a, v)[2] for a in us])
+        k = int(np.argmin(np.abs(ys - y))) if end == "rear" else int(np.argmax(ys <= y)) if (ys <= y).any() else len(us) - 1
+        return float(us[k])
+
     def width_at(self, u):
         return float(np.interp(u, self.U, self.ye))
 
@@ -233,9 +262,7 @@ class Cage:
             reg.append((Polygon(d["outline"]), None, d["name"]))
         for q in s["lamps"]:
             if q.get("wrap"):                                        # the part of a lamp that runs round the corner
-                e = [tuple(self.E[i]) for i in self.rows(q["end"], q["y"])]
-                wy = q.get("wrap_y", q["y"])
-                poly = Polygon(e + [(q["wrap"][1], wy[1]), (q["wrap"][0], wy[0])])
+                poly = self.lamp_side(q)
                 reg.append((poly, _cell(q), "lamp_" + q["end"][0].upper()))
                 for c in q.get("cells", []):
                     part = poly if c["where"] == "outer" else self._band(poly, c, 1)
@@ -312,8 +339,9 @@ class Cage:
         if s.get("hatch"):
             h = s["hatch"]; lid = h.get("name", "hatch")
             i0, i1 = self.idx[h.get("from", "roof_rear")], self.idx[h.get("to", "tail_ridge")]
-            low = self.idx[h["narrow_from"]] if "narrow_from" in h else 999
-            reg.append((Polygon([(U[i0] + 2, 0)] + [(U[i0] + 2, self.width_at(U[i0] + 2) - h["inset"])]
+            low = self.idx[h["narrow_from"]] if "narrow_from" in h else 999; ua = U[i0] + 2
+            if "x0" in h: ua = float(np.interp(h["x0"], self.C[i0:i1 + 1, 0], U[i0:i1 + 1])); i0 = int(np.searchsorted(U, ua, side="right")) - 1
+            reg.append((Polygon([(ua, 0)] + [(ua, self.width_at(ua) - h["inset"])]
                                 + [(U[i], h["narrow"] if i >= low else self.ye[i] - h["inset"]) for i in range(i0 + 1, i1 + 1)] + [(U[i1], 0)]), None, lid))
         if s.get("rear_glass"):
             rg = s["rear_glass"]; base = "glass_base" if "glass_base" in self.idx else "tail_top"
@@ -322,7 +350,10 @@ class Cage:
             pane([(a, 0), (a, w0 - c), (a + c, w0), (b - c, w1), (b, w1 - c), (b, 0)], "glass", lid if lid and a > U[self.idx[s["hatch"].get("from", "roof_rear")]] else None)
         if s.get("bed"):
             b = s["bed"]; i0, i1 = self.idx[b.get("from", "glass_base")], self.idx[b.get("to", "tail_top")]
-            reg.append((Polygon([(U[i0] + b["wall"], 0)] + [(min(max(U[i], U[i0] + b["wall"]), U[i1] - b["wall"]), self.ye[i] - b["wall"]) for i in range(i0, i1 + 1)] + [(U[i1] - b["wall"], 0)]), "trim", "bed"))
+            if "end" in b:                                           # an open cockpit that stops before the tail
+                ue = float(np.interp(b["end"], self.C[i0:i1 + 1, 0], U[i0:i1 + 1])); u_ = [U[i0] + b["wall"], *[u for u in U[i0 + 1:i1] if U[i0] + b["wall"] + 2 < u < ue - 2], ue]
+                reg.append((Polygon([(u_[0], 0)] + [(u, self.width_at(u) - b["wall"]) for u in u_] + [(ue, 0)]), "trim", "bed"))
+            else: reg.append((Polygon([(U[i0] + b["wall"], 0)] + [(min(max(U[i], U[i0] + b["wall"]), U[i1] - b["wall"]), self.ye[i] - b["wall"]) for i in range(i0, i1 + 1)] + [(U[i1] - b["wall"], 0)]), "trim", "bed"))
         hd = s["hood"]["half"] if s.get("hood") else None
         if hd:
             i0, i1 = self.idx["hood_front"], self.idx[s["hood"].get("to", "cowl")]
@@ -338,12 +369,13 @@ class Cage:
             if q.get("wrap"):
                 r = self.rows(q["end"], q["y"])
                 iu = (lambda k: U[r[k]]) if yi == q["y"] else (lambda k: u(yi[k]))
-                shape = [(U[i], self.ye[i]) for i in r] + [(iu(-1), q["v"][-1]), (iu(0), q["v"][0])]
+                if q.get("contour"): shape = [(U[i], self.ye[i]) for i in r] + [(k, min(v, self.width_at(k) - 1)) for k, v in ((self.u_view(q["end"], v, y), v) for v, y in q["contour"])]
+                else: shape = [(U[i], self.ye[i]) for i in r] + [(iu(-1), q["v"][-1]), (iu(0), q["v"][0])]
             elif q.get("shape") == "round":
                 cv, cu, rr = q["center"][0], u(q["center"][1]), q["r"]
                 shape = [(cu + rr * np.cos(t), cv + rr * np.sin(t)) for t in np.arange(16) * np.pi / 8]
             elif q.get("shape") == "poly":                           # any outline, in front/rear view coordinates
-                shape = [(u(y), v) for v, y in q["points"]]
+                shape = [(self.u_view(q["end"], v, y), v) for v, y in q["points"]]
             else:
                 y0, y1 = sorted((u(q["y"][0]), u(q["y"][1])))
                 shape = _rounded(y0, y1, *q["v"], 5) if q.get("shape") == "rounded" else [(y0, q["v"][0]), (y1, q["v"][0]), (y1, q["v"][1]), (y0, q["v"][1])]
@@ -361,6 +393,11 @@ class Cage:
                     else: cu = u(c["at"])
                     part = self._band(shape, dict(c, sign=1 if q["end"] == "front" else -1), 0, cu)
                 if part is not None and part.geom_type == "Polygon" and part.area > 1: reg.append((part, _cell(c), tag))
+
+        near = [r[0] for r in reg if r[2] in ("lamp_F", "lamp_R")]
+        if near:                                                     # hood and lid stay clear of the lamps
+            near = unary_union(near).buffer(.8, join_style="mitre"); trim = lambda q: max(getattr(q, "geoms", [q]), key=lambda k: k.area)
+            reg = [(trim(q.difference(near).buffer(-.6, join_style="mitre").buffer(.6, join_style="mitre")), m, t) if t in ("hood", "hatch", "trunk") and q.distance(near) < .1 else (q, m, t) for q, m, t in reg]
 
         def strip(p):
             x, v, y = self.lift(*p)
@@ -428,6 +465,7 @@ def _ring(F):
     start = next(iter(nxt)); loop = [start]
     while nxt[loop[-1]] != start:
         loop.append(nxt[loop[-1]])
+        if len(loop) > len(nxt) + 1: raise ValueError("a panel border crosses itself")
     if len(loop) != len(nxt):
         raise ValueError("panel outline is not a single loop")
     return loop
@@ -555,7 +593,25 @@ def _dome(c, n, r, seg=12):
     return V, F, K
 
 
-def lamp_cluster(B, tag, depth=42.0):
+def _bowl(poly, at, n, D):
+    """Closed reflector bowl in the shape of `poly` (lamp plane coordinates) with a small bulb; `at` lifts a plane point to space."""
+    q = np.array(poly.simplify(1.5).exterior.coords)[:-1]; c = np.array(poly.representative_point().coords[0]); c = np.array(poly.centroid.coords[0]) if poly.contains(poly.centroid) else c
+    if len(q) < 7: q = np.array([a + t * (b - a) for a, b in zip(q, np.roll(q, -1, 0)) for t in (0, .5)])
+    m = len(q); rnd = np.array([(q[i] - c) / max(np.linalg.norm(q[i] - c), 1e-6) for i in range(m)]) * .16 * np.sqrt(poly.area)
+    rings = [(q, .9), (q, .30), (c + .88 * (q - c), .30), (c + .5 * (q - c), .74), (c + rnd, .74), (c + .85 * rnd, .42)]
+    V, F, K = [at(c) - n * .9 * D], [], []; rows = [[0] * m]
+    for p, d in rings: rows.append(list(range(len(V), len(V) + m))); V += [at(a) - n * d * D for a in p]
+    rows.append([len(V)] * m); V.append(at(c) - n * .36 * D)
+    for k in range(len(rows) - 1):
+        for i in range(m):
+            j = (i + 1) % m
+            for t in ((rows[k][i], rows[k][j], rows[k + 1][j]), (rows[k][i], rows[k + 1][j], rows[k + 1][i])):
+                if len(set(t)) == 3: F.append(t); K.append(k)
+    V, F = orient(np.array(V), np.array(F))
+    return V, F, K
+
+
+def lamp_cluster(B, tag, depth=42.0, spots=()):
     """Turn the faces tagged `tag` into two-layer lamps: a clear cover in front, the cluster with its cells behind it.
     Returns {part name suffix: (V, F, materials)}; the body is closed behind with a recess."""
     sel = [i for i, t in enumerate(B.tag) if t == tag]
@@ -609,21 +665,42 @@ def lamp_cluster(B, tag, depth=42.0):
                 except ValueError: continue
                 w = area(g) / (np.linalg.norm(V[lp] - np.roll(V[lp], -1, 0), axis=1).sum() / 2)
                 if lens != "headlight_lens":
-                    v, f = _slab(V, fg, N, lp, .45 * D, .4 * D, min(5.0, .16 * w)); add(light, v, f, [lens] * len(f)); continue
-                # head lamp: one or two reflector bowls along the longer axis
-                pts = V[sorted({i for t in fg for i in t})]; tri = np.array([V[list(t)].mean(0) for t in fg]); wt = np.array([area([i]) for i in g])
-                nn = N[sorted({i for t in fg for i in t})].mean(0); nn[2] *= .3; nn /= np.linalg.norm(nn)
-                c = (tri * wt[:, None]).sum(0) / wt.sum(); ax = np.cross([0, 0, 1.], nn); ax /= np.linalg.norm(ax)
-                front = [i for i in range(len(fg)) if N[list(fg[i])].mean(0) @ nn > .5] or list(range(len(fg)))
-                c = (tri[front] * wt[front][:, None]).sum(0) / wt[front].sum()
-                span = np.ptp((pts - c) @ ax); r = .8 * w if span < 3.2 * w else .72 * w
-                spots = [0] if span < 3.2 * w else [-.24 * span, .24 * span]
-                for t in spots:
-                    p = c + ax * t; k = np.argmin(np.linalg.norm(tri - p, axis=1)); q = N[list(fg[k])].mean(0)
-                    p = p - q * ((p - tri[k]) @ q) - q * .62 * D
-                    v, f, ring = _dome(p, nn, min(r, 1.4 * D + 20)); hot = [z >= 5 for z in ring]
-                    f = np.asarray(f)
-                    add(light, v, f, ["headlight_lens" if h else "reflector" for h in hot])
+                    v, f = _slab(V, fg, N, lp, .45 * D, .4 * D, min(5.0, .16 * w)); add(light, v, f, [lens] * len(f))
+                    if spots and "tail" in light:                     # round lamps drawn inside the tail lamp stand out as lenses with a bright rim
+                        fn = np.array([np.cross(V[t[1]] - V[t[0]], V[t[2]] - V[t[0]]) for t in fg]); fn /= np.linalg.norm(fn, axis=1)[:, None] + 1e-9; tri = np.array([V[list(t)].mean(0) for t in fg])
+                        for y, z, r, _ in spots:
+                            i = min(range(len(fg)), key=lambda i: np.hypot(tri[i][1] - y, tri[i][2] - z)); T3 = Polygon([(V[k][1], V[k][2]) for k in fg[i]])
+                            if min(Polygon([(V[k][1], V[k][2]) for k in t]).buffer(0).distance(Point(y, z)) for t in fg) > 1 or abs(fn[i][0]) < .3: continue
+                            p = np.array([tri[i][0] - ((np.array([y, z]) - tri[i][1:]) @ fn[i][1:]) / fn[i][0], y, z]); v, f, ring = _dome(p - fn[i] * .42 * D, fn[i], .8 * r)
+                            add(light, v, np.asarray(f), ["reflector" if z_ < 2 else lens for z_ in ring])
+                    continue
+                # head lamp: reflector bowls in the shape of the glass, or round ones where the drawing shows circles
+                tri = np.array([V[list(t)].mean(0) for t in fg]); wt = np.array([area([i]) for i in g]); fn = np.array([np.cross(V[t[1]] - V[t[0]], V[t[2]] - V[t[0]]) for t in fg]); fn /= np.linalg.norm(fn, axis=1)[:, None] + 1e-9
+                sg = np.sign((fn * wt[:, None]).sum(0)[0]) or 1.; ahead = [i for i in range(len(fg)) if fn[i][0] * sg > .45] or list(range(len(fg)))
+                nn = (fn[ahead] * wt[ahead][:, None]).sum(0); nn[2] *= .3; nn /= np.linalg.norm(nn); ax = np.cross([0, 0, 1.], nn); ax /= np.linalg.norm(ax); up = np.cross(nn, ax)
+                flat = lambda p: (p @ ax, p @ up); T2 = {i: Polygon([flat(V[k]) for k in fg[i]]).buffer(0) for i in ahead}; T2 = {i: q for i, q in T2.items() if q.area > .5}
+                if not T2: continue
+                face = unary_union([q.buffer(.05) for q in T2.values()]); face = max(getattr(face, "geoms", [face]), key=lambda q: q.area); face = Polygon(face.exterior)
+                def at(q):
+                    i = min(T2, key=lambda i: T2[i].distance(Point(q))); p0 = V[fg[i][0]]; base_ = ax * q[0] + up * q[1]; return base_ + nn * (((p0 - base_) @ fn[i]) / (nn @ fn[i]))
+                light_ = light.replace("light_head", "light_turn_F").replace("light_tail", "light_turn_R"); mine = []
+                for y, z, r, kind in spots:
+                    i = min(T2, key=lambda i: np.hypot(tri[i][1] - y, tri[i][2] - z)); p = np.array([tri[i][0], y, z]); p[0] = tri[i][0] - ((p - tri[i])[1:] @ fn[i][1:]) / fn[i][0]; c2 = Point(flat(p))
+                    if face.distance(c2) < 1: mine.append((c2, r, kind))
+                rest = face.buffer(-.05 * w)
+                for c2, r, kind in mine:
+                    r = min(r, 1.4 * D + 45); v, f, ring = _dome(at((c2.x, c2.y)) - nn * .62 * D, nn, r)
+                    add(light_ if kind == "t" else light, v, np.asarray(f), [("indicator_lens" if kind == "t" else "headlight_lens") if z >= 5 or kind == "t" and z >= 2 else "reflector" for z in ring]); rest = rest.difference(c2.buffer(r * 1.12))
+                if any(kind != "t" for *_, kind in mine): continue
+                rest = max(getattr(rest, "geoms", [rest]), key=lambda q: q.area)
+                if rest.area < 100: continue
+                a0, _, a1, _ = rest.bounds; h = rest.area / (a1 - a0); pieces = [rest]
+                if a1 - a0 > 2.7 * h:
+                    m = .5 * (a0 + a1); g_ = .02 * (a1 - a0); pieces = [rest.intersection(Polygon([(l, -1e5), (r, -1e5), (r, 1e5), (l, 1e5)])) for l, r in ((a0 - 1, m - g_), (m + g_, a1 + 1))]
+                for q in pieces:
+                    q = max(getattr(q, "geoms", [q]), key=lambda k: k.area)
+                    if q.geom_type != "Polygon" or q.area < 60: continue
+                    v, f, ring = _bowl(q, at, nn, D); add(light, v, f, ["headlight_lens" if k >= 5 else "reflector" for k in ring])
     return {k: merge(*q) for k, q in out.items()}
 
 
@@ -712,10 +789,13 @@ def build(spec: dict) -> list[Part]:
     if lid: panel(lid, 28, lambda V: np.array([V[V[:, 2] > V[:, 2].max() - 15][:, 0].max(), 0, V[:, 2].max()]), kind=lid, hinge_axis=[1, 0, 0])
     for end in "FR":
         for sd in "LR":
-            for nm, (V, F, M) in lamp_cluster(B, f"lamp_{end}{sd}").items():
+            for nm, (V, F, M) in lamp_cluster(B, f"lamp_{end}{sd}", spots=[(v * c.sy * (1 if sd == "L" else -1), (c.gnd - y) * c.sz, r * c.sy, k) for q in c.s["lamps"] if q["end"][0].upper() == end for v, y, r, k in q.get("spots", [])]).items():
                 if nm in ("glass", "cluster"): P(f"{'cover' if nm == 'glass' else 'cluster'}_{end}{sd}", V, F, M, tuple(V.mean(0)), "body")
                 else: P(nm + sd if nm[-2:] in ("_F", "_R") else f"{nm}_{sd}", V, F, M, tuple(V.mean(0)), None, dict(kind="light"))
     if s.get("bed"): split_panel(B, "bed", s["bed"]["depth"], back="trim", clear=0, follow=False)
+    if s.get("soft"):                                                # folding top: everything painted above the belt between windscreen and rear deck
+        x0, x1, y = s["soft"]; V = np.array(B.V); q = V[np.array(B.F)].mean(1); X = c.x0 - q[:, 0] / c.sx
+        B.mat = ["soft" if m == "paint" and x0 < x < x1 and z / c.sz > -y else m for m, x, z in zip(B.mat, X, q[:, 2])]
     P("body", np.array(B.V), np.array(B.F), B.mat)
 
     # ---- grille slats and bars follow the bowed nose
