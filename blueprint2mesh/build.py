@@ -35,21 +35,30 @@ def _rdp(y: np.ndarray, x: np.ndarray, tol: float) -> set[int]:
     return keep
 
 
+def _body_range(v: Vehicle):
+    """The body proper ends where the roofline rises above the bumper tops; the bumpers stick out beyond it."""
+    hi = np.where(v.z_top > 0.42 * v.height)[0]
+    if len(hi) == 0:
+        return 0.0, v.length
+    return float(v.xs[hi[0]]), float(v.xs[hi[-1]])
+
+
 def _stations(v: Vehicle, tol_z: float, tol_w: float) -> np.ndarray:
+    xa, xb = _body_range(v)
     idx = _rdp(v.z_top, v.xs, tol_z) | _rdp(v.half_w, v.xs, tol_w)
-    xs = [0.0, v.length] + [float(v.xs[i]) for i in idx]
+    xs = [xa, xb] + [float(v.xs[i]) for i in idx]
     for w in v.wheels:                                  # stations that describe the wheel-arch cut-outs
         ra = w["r_arch"]
-        xs += [w["x"] + k * ra for k in (-1, -0.8, -0.5, -0.2, 0, 0.2, 0.5, 0.8, 1)]
+        xs += [w["x"] + k * ra for k in (-1, -0.92, -0.8, -0.66, -0.5, -0.33, -0.17, 0, 0.17, 0.33, 0.5, 0.66, 0.8, 0.92, 1)]
     for p0, p1 in _merge(v.pillars):
         xs += [p0, p1]
-    xs = sorted(x for x in xs if 0 <= x <= v.length)
+    xs = sorted(x for x in xs if xa <= x <= xb)
     out = [xs[0]]
     for x in xs[1:]:
-        if x - out[-1] > 45:
+        if x - out[-1] > 35:
             out.append(x)
-    if v.length - out[-1] < 45:
-        out[-1] = v.length
+    if xb - out[-1] < 45:
+        out[-1] = xb
     return np.array(out)
 
 
@@ -78,6 +87,10 @@ def _section(v: Vehicle, x: float):
     H, zf = v.height, v.z_floor
     zt = max(float(np.interp(x, v.xs, v.z_top)), zf + 0.14 * H)
     hw = max(float(np.interp(x, v.xs, v.half_w)), 0.25 * v.width / 2)
+    xa, xb = _body_range(v)
+    e = min(x - xa, xb - x)
+    if e < 120:                                    # fenders wrap round the corners: full width right up to the end faces
+        hw = max(hw, (0.88 + 0.12 * e / 120) * v.width / 2)
     z2 = max(zf + 0.05 * H, _arch_lift(v, x))
     zs = min(v.z_belt, zt - 0.06 * H)
     zs = max(zs, z2 + 0.04 * H)
@@ -157,6 +170,7 @@ def cylinder_y(r, w, seg=16):
 def build_parts(v: Vehicle, body: trimesh.Trimesh):
     parts = []
     L, H = v.length, v.height
+    xa, xb = _body_range(v)
     hw = lambda x: float(np.interp(x, v.xs, v.half_w))
     zf = v.z_floor
     # ---- wheels: node origin = wheel centre, axle along the car's y axis (glTF X); rim is a child
@@ -174,10 +188,10 @@ def build_parts(v: Vehicle, body: trimesh.Trimesh):
                                           suspension_travel_mm=[-0.35 * w["r"], 0.25 * w["r"]], suspension_axis=[0, 0, 1])))
             parts.append(Part(f"rim_{tag}", rim, "rim", pivot=hub, parent=f"wheel_{tag}"))
     # ---- lamps (separate closed shells, slightly embedded in the end faces)
-    zt0, zt1 = float(np.interp(0, v.xs, v.z_top)), float(np.interp(L, v.xs, v.z_top))
-    for end, x, zt, sgn in (("front", L, zt1, 1), ("rear", 0.0, zt0, -1)):
+    zt0, zt1 = float(np.interp(xa, v.xs, v.z_top)), float(np.interp(xb, v.xs, v.z_top))
+    for end, x, zt, sgn in (("front", xb, zt1, 1), ("rear", xa, zt0, -1)):
         face_h = max(zt, zf + 0.25 * H) - zf
-        w_end = hw(0.93 * L if end == "front" else 0.07 * L)
+        w_end = hw(xb - 60 if end == "front" else xa + 60)
         zc = zf + 0.62 * face_h
         d = 70.0
         cx = x - sgn * (d / 2 - 20)               # 20 mm proud of the body
@@ -204,7 +218,9 @@ def build_parts(v: Vehicle, body: trimesh.Trimesh):
         if end == 'front':
             gw = max(2 * (ly - lw_ / 2) - 12, 0.2 * w_end)
             parts.append(Part('grille', box((46, gw, lh_ * 0.9), (x - 3, 0, lzc)), 'grille'))
-        parts.append(Part(f"bumper_{end}", box((110, bw, bz1 - bz0), (x - sgn * (55 - 35), 0, (bz0 + bz1) / 2)), "bumper"))
+        depth = abs((L if end == "front" else 0.0) - x) + 70
+        end_x = L if end == "front" else 0.0
+        parts.append(Part(f"bumper_{end}", box((depth, bw, bz1 - bz0), (end_x - sgn * depth / 2, 0, (bz0 + bz1) / 2)), "bumper"))
     # mirrors sit at the base of the A-pillar
     zmax = v.z_top.max()
     thr = v.z_belt + 0.3 * (zmax - v.z_belt)
