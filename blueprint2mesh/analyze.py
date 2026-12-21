@@ -12,6 +12,7 @@ class View:
     box: tuple                # x, y, w, h in image px
     ground: float             # ground row, in mask rows (can lie below the mask)
     mask: np.ndarray          # filled silhouette, cropped to the tight bbox of the body
+    ink: np.ndarray = None    # line-art pixels in the same crop
 
 
 def _silhouette(ink: np.ndarray, open_px: int = 9) -> np.ndarray:
@@ -69,7 +70,8 @@ def detect_views(gray: np.ndarray, layout: dict | None = None) -> dict[str, View
         x0, y0 = x + xs.min(), y + ys.min()
         views[role] = View(role, (x0, y0, xs.max() - xs.min() + 1, ys.max() - ys.min() + 1),
                            float((ground if ground is not None else ys.max() + 1) - ys.min()),
-                           sil[ys.min():ys.max() + 1, xs.min():xs.max() + 1])
+                           sil[ys.min():ys.max() + 1, xs.min():xs.max() + 1],
+                           crop[ys.min():ys.max() + 1, xs.min():xs.max() + 1])
     return views
 
 
@@ -107,6 +109,10 @@ class Vehicle:
     z_belt: float
     roof_ratio: float         # roof half width / body half width
     wheels: list = field(default_factory=list)   # dicts: x, z, r, w, front(bool)
+    profile_z: np.ndarray = None   # front-view half-width profile (mm height -> ratio to the shoulder width)
+    profile_w: np.ndarray = None
+    pillars: list = field(default_factory=list)  # (x0, x1) mm ranges of roof pillars in the side window band
+    lamps: dict = field(default_factory=dict)    # 'front'/'rear' -> [(y/half_w, z_mm, w/half_w, h_mm)] (right-hand side, y>0)
 
 
 def _smooth(a, k):
@@ -176,7 +182,85 @@ def extract_vehicle(views: dict[str, View], length_mm: float, nose: str = "left"
     zmax = z_top.max()
     low = np.percentile(z_top[xs < 0.25 * length_mm], 50), np.percentile(z_top[xs > 0.75 * length_mm], 50)
     z_belt = float(max(min(low[0], low[1]) * 0.98, z_floor + 0.4 * (zmax - z_floor)))
-    return Vehicle(length_mm, 2 * float(half_w.max()), float(height), xs, z_top, half_w, z_floor, z_belt, roof_ratio, wheels)
+    veh = Vehicle(length_mm, 2 * float(half_w.max()), float(height), xs, z_top, half_w, z_floor, z_belt, roof_ratio, wheels)
+    if fv is not None:
+        veh.profile_z, veh.profile_w = _front_profile(fv, veh)
+    veh.pillars = _find_pillars(side, nose, veh, s)
+    for end, role in (("front", "front"), ("rear", "rear")):
+        if role in views:
+            veh.lamps[end] = _find_lamps(views[role], veh)
+    return veh
+
+
+def _front_profile(fv: View, v: Vehicle):
+    """Half-width vs height from the front view: gives tumblehome and the shoulder bulge."""
+    fm = fv.mask
+    fh, fw = fm.shape
+    sf = v.height / fh
+    wrow = fm.sum(1).astype(float)[::-1]                   # index 0 = lowest row
+    z = (np.arange(fh) + 0.5) * sf
+    wrow = _smooth(wrow, fh * 0.03)
+    ref_z = 0.35 * v.height                                # below this the stands/wheels pollute the silhouette
+    ref = float(np.interp(ref_z, z, wrow))
+    prof = np.clip(wrow / max(ref, 1), 0.5, 1.05)
+    prof[z < ref_z] = 1.0
+    return z, prof
+
+
+def _find_pillars(side: View, nose: str, v: Vehicle, s: float):
+    """Pillars show up as near-full-height vertical ink lines in the window band of the side drawing."""
+    ink = side.ink if nose != "left" else side.ink[:, ::-1]
+    if ink is None:
+        return []
+    h = ink.shape[0]
+    zmax = v.z_top.max()
+    band = slice(int(max(0, side.ground - (zmax - 0.0) / s)), int(side.ground - (v.z_belt + 0.06 * v.height) / s))
+    if band.stop - band.start < 8:
+        return []
+    cols = ink[band].sum(0) / (band.stop - band.start)
+    xs_px = np.where(cols > 0.75)[0]
+    groups, cur = [], []
+    for c in xs_px:
+        if cur and c - cur[-1] > 4:
+            groups.append(cur); cur = []
+        cur.append(c)
+    if cur:
+        groups.append(cur)
+    cab = np.where(v.z_top > v.z_belt + 0.25 * (zmax - v.z_belt))[0]
+    if len(cab) == 0:
+        return []
+    lo, hi = cab.min() * 1.0, cab.max() * 1.0
+    out = []
+    for g in groups:
+        c = (g[0] + g[-1]) / 2
+        if lo + 0.12 * (hi - lo) < c < hi - 0.12 * (hi - lo):
+            out.append(((c - 4) * s, (c + 4) * s))
+    return out
+
+
+def _find_lamps(fv: View, v: Vehicle):
+    """Lamps are small closed contours in the lower-middle of the front/rear drawing."""
+    ink = fv.ink
+    if ink is None:
+        return []
+    h, w = ink.shape
+    cnts, hier = cv2.findContours(ink.copy(), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    sf = v.height / h
+    cx = w / 2
+    found = []
+    for c, hh in zip(cnts, hier[0]):
+        if hh[3] < 0:
+            continue                                        # only inner contours (holes) = enclosed shapes
+        x, y, ww, hg = cv2.boundingRect(c)
+        a = ww * hg
+        if not (0.002 * h * w < a < 0.02 * h * w) or not (1.2 < ww / max(hg, 1) < 5):
+            continue
+        zc = (h - (y + hg / 2)) * sf
+        if not (0.25 * v.height < zc < 0.62 * v.height) or x + ww / 2 < cx + 0.12 * w:
+            continue                                        # right half of the picture only (we mirror it)
+        found.append(((x + ww / 2 - cx) / (w / 2), zc, ww / (w / 2), hg * sf))
+    found.sort(key=lambda f: -f[2] * f[3])
+    return found[:2]
 
 
 def _find_wheels(z_bot, z_top, xs, s):
@@ -195,8 +279,8 @@ def _find_wheels(z_bot, z_top, xs, s):
     wheels = []
     for a, b in runs:
         r_arch = (b - a + 1) * s / 2
-        r = r_arch * 0.92
-        wheels.append(dict(x=(a + b + 1) / 2 * s, z=r, r=r, r_arch=r_arch, w=r * 0.72, front=False))
+        r = r_arch * 1.08
+        wheels.append(dict(x=(a + b + 1) / 2 * s, z=r, r=r, r_arch=r_arch, w=r * 0.55, front=False))
     if wheels:
         wheels[-1]["front"] = True
     return wheels

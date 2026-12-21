@@ -41,6 +41,8 @@ def _stations(v: Vehicle, tol_z: float, tol_w: float) -> np.ndarray:
     for w in v.wheels:                                  # stations that describe the wheel-arch cut-outs
         ra = w["r_arch"]
         xs += [w["x"] + k * ra for k in (-1, -0.8, -0.5, -0.2, 0, 0.2, 0.5, 0.8, 1)]
+    for p0, p1 in _merge(v.pillars):
+        xs += [p0, p1]
     xs = sorted(x for x in xs if 0 <= x <= v.length)
     out = [xs[0]]
     for x in xs[1:]:
@@ -51,11 +53,21 @@ def _stations(v: Vehicle, tol_z: float, tol_w: float) -> np.ndarray:
     return np.array(out)
 
 
+def _merge(ranges, gap=100):
+    out = []
+    for a, b in sorted(ranges):
+        if out and a - out[-1][1] < gap:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
 def _arch_lift(v: Vehicle, x: float) -> float:
     z = 0.0
     for w in v.wheels:
         dx = x - w["x"]
-        ra = w["r_arch"] * 1.04
+        ra = w["r"] * 1.08
         if abs(dx) < ra:
             z = max(z, w["z"] + np.sqrt(ra * ra - dx * dx))
     return z
@@ -75,7 +87,11 @@ def build_body(v: Vehicle):
         zs = max(zs, z2 + 0.04 * H)
         zs = min(zs, zt - 0.03 * H)
         f = float(np.clip((zt - zs) / max(ztm - v.z_belt, 1.0), 0.0, 1.0)) if zt > v.z_belt else 0.0
-        c = 1 - f * (1 - v.roof_ratio) if f > 0 else 0.93
+        if v.profile_z is not None:
+            pf = lambda z: float(np.interp(z, v.profile_z, v.profile_w))
+            c = float(np.clip(pf(zt - 0.025 * H) / max(pf(zs), 1e-3), 0.5, 1.0)) if f > 0 else 0.96
+        else:
+            c = 1 - f * (1 - v.roof_ratio) if f > 0 else 0.93
         half = [(0, zf), (0.74 * hw, zf), (hw, z2), (hw, zs), (hw * c, zt - 0.025 * H), (hw * c * 0.55, zt), (0, zt)]
         pts = half + [(-y, z) for y, z in half[5:0:-1]]          # right side up, then left side back down
         rings.append(pts); f_cab.append(f)
@@ -90,9 +106,11 @@ def build_body(v: Vehicle):
             mat = 1
             if j in (0, 1, RING - 2, RING - 1):
                 mat = 0                                              # underbody + sills
-            seg_side = j in (3, 8) and (f_cab[i] + f_cab[i + 1]) > 0.5
+            xm = 0.5 * (xs[i] + xs[i + 1])
+            on_pillar = any(p0 - 5 <= xm <= p1 + 5 for p0, p1 in _merge(v.pillars))
+            seg_side = j in (3, 8) and min(f_cab[i], f_cab[i + 1]) > 0.1 and not on_pillar
             slope = abs(np.interp(xs[i + 1], v.xs, v.z_top) - np.interp(xs[i], v.xs, v.z_top)) / max(xs[i + 1] - xs[i], 1)
-            top_glass = j in (4, 5, 6, 7) and slope > 0.25 and min(f_cab[i], f_cab[i + 1]) > 0.12 and zt_ok(v, xs[i])
+            top_glass = j in (4, 5, 6, 7) and slope > 0.3 and max(f_cab[i], f_cab[i + 1]) > 0.3 and zt_ok(v, xs[i])
             if seg_side or top_glass:
                 mat = 2                                              # window band / windscreen / tailgate glass
             fmat += [mat, mat]
@@ -139,10 +157,10 @@ def build_parts(v: Vehicle, body: trimesh.Trimesh):
     for w in v.wheels:
         for side, sy in (("L", 1), ("R", -1)):
             tag = f"{'F' if w['front'] else 'R'}{side}"
-            y = sy * (hw(w["x"]) - 0.5 * w["w"] - 8)
+            y = sy * (hw(w["x"]) - 0.5 * w["w"] + 6)
             hub = (w["x"], y, w["z"])
-            tire = cylinder_y(w["r"], w["w"], 16)
-            rim = cylinder_y(w["r"] * 0.62, w["w"] * 1.04, 8)
+            tire = cylinder_y(w["r"], w["w"], 20)
+            rim = cylinder_y(w["r"] * 0.62, w["w"] * 1.04, 10)
             tire.apply_translation(hub); rim.apply_translation(hub)   # build_parts re-centres on the pivot below
             parts.append(Part(f"wheel_{tag}", tire, "tire", pivot=hub,
                               extras=dict(kind="wheel", radius_mm=w["r"], width_mm=w["w"], spin_axis_gltf=[1, 0, 0],
@@ -157,16 +175,27 @@ def build_parts(v: Vehicle, body: trimesh.Trimesh):
         zc = zf + 0.62 * face_h
         d = 70.0
         cx = x - sgn * (d / 2 - 20)               # 20 mm proud of the body
+        det = v.lamps.get(end) or []
+        if det:                                      # lamp found in the drawing
+            yf, lz, lwf, lh = det[0]
+            ly, lw_, lh_, lzc = yf * w_end, lwf * w_end, min(lh, 0.35 * face_h), lz
+        else:
+            ly, lw_, lh_, lzc = (0.52 if end == "front" else 0.62) * w_end, 0.28 * w_end, 0.2 * face_h, zc
         for side, sy in (("L", 1), ("R", -1)):
             if end == "front":
-                lamp = box((d, 0.28 * w_end, 0.20 * face_h), (cx, sy * 0.52 * w_end, zc), 0.15, sgn)
-                turn = box((d * 0.9, 0.14 * w_end, 0.10 * face_h), (cx, sy * 0.80 * w_end, zc), 0.1, sgn)
+                lamp = box((d, lw_, lh_), (cx, sy * ly, lzc), 0.15, sgn)
+                tw = 0.45 * lw_
+                turn = box((d * 0.9, tw, 0.5 * lh_), (cx, sy * (ly + lw_ / 2 + tw / 2 + 8), lzc - 0.1 * lh_), 0.1, sgn)
                 parts.append(Part(f"light_head_{side}", lamp, "headlight_lens"))
             else:
-                lamp = box((d, 0.30 * w_end, 0.17 * face_h), (cx, sy * 0.62 * w_end, zc + 0.05 * face_h), 0.15, sgn)
-                turn = box((d * 0.9, 0.20 * w_end, 0.07 * face_h), (cx, sy * 0.62 * w_end, zc - 0.10 * face_h), 0.1, sgn)
+                lamp = box((d, lw_, lh_), (cx, sy * ly, lzc), 0.15, sgn)
+                turn = box((d * 0.9, 0.7 * lw_, 0.6 * lh_), (cx, sy * ly, lzc - 0.5 * lh_ - 0.35 * lh_ - 6), 0.1, sgn)
                 parts.append(Part(f"light_tail_{side}", lamp, "taillight_lens"))
             parts.append(Part(f"light_turn_{'F' if end == 'front' else 'R'}{side}", turn, "indicator_lens"))
+        # bumper: a separate closed shell proud of the end face
+        bw = 2 * w_end * 0.97
+        bz0, bz1 = zf + 0.03 * H, zf + 0.03 * H + 0.15 * H
+        parts.append(Part(f"bumper_{end}", box((110, bw, bz1 - bz0), (x - sgn * (55 - 35), 0, (bz0 + bz1) / 2)), "bumper"))
     # mirrors sit at the base of the A-pillar
     zmax = v.z_top.max()
     thr = v.z_belt + 0.3 * (zmax - v.z_belt)
