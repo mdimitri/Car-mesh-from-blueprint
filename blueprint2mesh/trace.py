@@ -24,15 +24,19 @@ def build_spec(t: dict, g) -> dict:
         for x0, z0, x1, z1 in t["top"]:
             k = (xs >= x0) & (xs <= x1); top[k] = np.interp(xs[k], [x0, x1], [z0, z1])
     T = lambda x: float(np.interp(x, xs, top))
-    wh = [tuple(w) for w in t.get("wh", st["wheels"])]; (x1, r1), (x2, r2) = wh[0], wh[-1]
+    wh = [tuple(w) for w in t.get("wh", st["wheels"])]; axles, x_mid = wh, (wh[0][0] + wh[-1][0]) / 2; cab = t.get("cab")
+    if cab:                                                           # a truck: the shell ends behind the cab, everything else comes from K
+        k = xs <= cab; xs, top, m["plan"] = xs[k], top[k], m["plan"][k]; m["xs"] = xs; m["tail"] = np.full_like(m["tail"], cab); wh = wh[:1]
+    (x1, r1), (x2, r2) = wh[0], wh[-1]
     floor = t.get("f", round(.68 * r1)); sill = t.get("s", floor + 1.6)
     ar = t.get("ar", [r1 + 4.5, r2 + 4.5]); ar = ar if isinstance(ar, list) else [ar, ar]; fl = t.get("fl", 1.6)
     ab = lambda a: a if isinstance(a, list) else [a - (.0 if fl < 2 else 1), a]
     arches = [dict(axle=[x, -r], a=ab(a)[0], b=ab(a)[1], flare=fl, depth_v=0, end=e) for (x, r), a, e in ((wh[0], ar[0], "F"), (wh[-1], ar[1], "R"))]
-    ar = [ab(a)[0] for a in ar]
+    if cab: arches = arches[:1]
+    ar = [ab(a)[0] * (1 - min(max(floor - r, 0) / ab(a)[1], .9) ** 2) ** .5 for a, r in zip(ar, (r1, r2))]      # half opening at the floor
     if len(wh) > 2: arches.insert(1, dict(arches[1], axle=[wh[1][0], -wh[1][1]], end="M"))
     # ---- outline: E = where the side turns into hood, glass and roof; C = centre line
-    E, C = [np.array(p, float) for p in t["E"]], list(t["C"]); sedan = len(E) == 6
+    E, Cz = [np.array(p, float) for p in t["E"]], [q[1] if isinstance(q, list) else None for q in t["C"]]; C = [q[0] if isinstance(q, list) else q for q in t["C"]]; sedan = len(E) == 6
     names = ["hood_front", "cowl", "roof_front", "roof_rear"] + (["glass_base"] if sedan else []) + ["tail_top"]
     pl = m["plan"]; pm = pl.max()
     bow = lambda s: next((i for i in range(5, 60) if s[i] >= t.get("bk", .86) * pm), 25)
@@ -69,13 +73,13 @@ def build_spec(t: dict, g) -> dict:
     o = []; add = lambda e, c, n=None: o.append({"e": [round(e[0], 2), round(-e[1], 2)], "c": [round(c[0], 2), round(-c[1], 2)], **({"n": n} if n else {})})
     lim_f = x1 - ar[0] - fl - 2.5; lim_r = x2 + ar[1] + fl + 2.5
     k = zs < E[0][1] + 4; nose[k] = np.minimum(nose[k], lim_f - 6); k = zs < E[-1][1] + 4; tail[k] = np.maximum(tail[k], lim_r + 6)
-    F = face(nose, min(E[0][1], T(C[0])) , False)[::-1]
+    F = face(nose, min(E[0][1], T(C[0]) if Cz[0] is None else Cz[0]) , False)[::-1]
     ff = F[0]; add((min(ff[1] + bf + 2, lim_f), floor), (ff[1] + 2, floor), "nose_bottom")
     for i, (z, x) in enumerate(F): add((min(x + bf, lim_f), z), (x, z), "grille_top" if i == len(F) - 1 else "grille_bottom" if i == 1 else None)
     steps = {"cowl": 4, "roof_front": 3, "roof_rear": 6, "glass_base": 3, "tail_top": 3 if sedan else 4}
     prev = None
     for k, n in enumerate(names):
-        e, c = E[k], np.array([C[k], T(C[k])])
+        e, c = E[k], np.array([C[k], T(C[k]) if Cz[k] is None else Cz[k]])
         if n == "tail_top" and c[1] < e[1] - 1: c = np.array([float(np.interp(e[1] + 1.5, zs, tail)), e[1] + 1.5])
         if n == "hood_front" and c[1] < e[1] - 3: c = np.array([float(np.interp(e[1] + 1, zs, nose)), e[1] + 1.])
         steep = prev is not None and n in ("tail_top", "roof_front") and abs(e[1] - prev[0][1]) > 1.7 * abs(e[0] - prev[0][0])
@@ -88,8 +92,8 @@ def build_spec(t: dict, g) -> dict:
         elif prev is not None:
             (e0, c0) = prev; q = min(steps[n], max(int(np.hypot(*(c - c0)) // 7), 2 if n == 'cowl' and not t.get('nohood') else 1))
             for i in range(1, q):
-                f = i / q; cx = c0[0] + f * (c[0] - c0[0]); dz = T(cx) - (c0[1] + f * (c[1] - c0[1]))
-                add((e0[0] + f * (e[0] - e0[0]), e0[1] + f * (e[1] - e0[1]) + dz * (.9 if n != "roof_front" else .8)), (cx, T(cx)), "hood_rear" if n == "cowl" and i == q - 1 else None)
+                f = i / q; cx = c0[0] + f * (c[0] - c0[0]); zc = c0[1] + f * (c[1] - c0[1]); dz = 0 if Cz[k] is not None else T(cx) - zc
+                add((e0[0] + f * (e[0] - e0[0]), e0[1] + f * (e[1] - e0[1]) + dz * (.9 if n != "roof_front" else .8)), (cx, zc + dz), "hood_rear" if n == "cowl" and i == q - 1 else None)
         add(e, c, n); prev = (e, c)
     R = face(tail, min(E[-1][1], T(C[-1])), True)
     lz = t.get("lz", None)
@@ -150,7 +154,7 @@ def build_spec(t: dict, g) -> dict:
         if t.get(key):
             wh_, at = t[key]; first = next(q for q in lamps if q["tag"] == tgt)
             if wh_ == "outer":                                        # stay clear of the body corner
-                y = first.get("inner_y", first["y"]); lim = min(half(d["e"][0], d["e"][1]) for d in o if (d["e"][0] < mid) == (first["end"] == "front") and y[0] - 4 < d["e"][1] < y[1] + 4)
+                y = first.get("inner_y", first["y"]); lim = min([half(d["e"][0], d["e"][1]) for d in o if (d["e"][0] < mid) == (first["end"] == "front") and y[0] - 4 < d["e"][1] < y[1] + 4] or [W])
                 at = min(at, lim - 4)
             first.setdefault("cells", []).append(dict(where=wh_, at=at if wh_ == "outer" else -at, mat=lens[k][1], tag=lens[k][2]))
     cr = t.get("cr"); zt = P["grille_top"]["e"]; tt = P["tail_ridge"]["e"]
@@ -159,7 +163,7 @@ def build_spec(t: dict, g) -> dict:
     czf, czb = T(C[2]), T(C[1])
     ws = t.get("ws") or [None, None, czf - 2.5, czb + 3]
     eT, eB = half(*E[2]), half(*E[1])
-    spec = dict(_comment="Built from traces/; units are centimetres, y = minus height.", scale=dict(x0=(x1 + x2) / 2, ground=0, sx=10, sy=10, sz=10), floor=-floor, sill=-sill,
+    spec = dict(_comment="Built from traces/; units are centimetres, y = minus height.", scale=dict(x0=x_mid, ground=0, sx=10, sy=10, sz=10), floor=-floor, sill=-sill,
         body_width_by_height=width, plan_half_width=plan, bow_power=t.get("bp", 3), outline=o, crease=crease, side_lines=grid + [[[x, -z] for x, z in l] for l in t.get("ln", [])], arches=arches,
         arch_steps=14, wheel=dict(radius=(r1 + r2) / 2, width=t.get("tw", 21), track_v=[t.get("tr", W - t.get("tw", 21) / 2 - 2.5)] * 2, rim=t.get("ri", .66) * r1, spokes=t.get("k", 0), seg=26),
         doors=[dict(name=n, outline=[list(q) for q in list(c.exterior.coords)[:-1]]) for n, c in doors], side_glass=glass, trim_width=t.get("tm", 1.5),
@@ -197,8 +201,8 @@ def build_spec(t: dict, g) -> dict:
     zp = t.get("pr", 70)
     if zp: spec["rear_plate"] = dict(v=pv, y=[-zp - hw, -zp + hw])
     if t.get("rs"):
-        a, b, h = t["rs"][:3]; za = x1 + ar[0] + fl + 2; zb = x2 - ar[1] - fl - 2; f = lambda z, x, s: s * float(np.sqrt(max((ar[0] + fl) ** 2 - (z - r1) ** 2, 0)))
-        xa, xb = x1 + f(a, 0, 1) + 2, x2 - f(b, 0, 1) - 2
+        a, b, h = t["rs"][:3]; za = x1 + ar[0] + fl + 2; zb = cab or x2 - ar[1] - fl - 2; f = lambda z, x, s: s * float(np.sqrt(max((ar[0] + fl) ** 2 - (z - r1) ** 2, 0)))
+        xa, xb = x1 + f(a, 0, 1) + 2, cab - 4 if cab else x2 - f(b, 0, 1) - 2
         spec["rub_strips"] = [dict(front=[[xa, -a - h / 2], [xa, -a + h / 2]], rear=[[xb, -b - h / 2], [xb, -b + h / 2]], mat=t["rs"][3] if len(t["rs"]) > 3 else "trim", out=1.2)]
     if doors:
         hz = t.get("hd", belt - 11); hs = []
@@ -230,6 +234,10 @@ def build_spec(t: dict, g) -> dict:
                     path=[[float(np.interp(z, zs, line)) + sg * (bw * min(abs(v) / half(L / 2, z), 1) ** t.get("bp", 3) - q.get("o", .3 * r)), v, -z] for v, z in out])
     spec["tubes"] = [dict(name=q["n"], r=q["r"] * 10, mat=q.get("m", "trim"), both=q.get("both", 1), seg=q.get("seg", 6), path=[[x, v, -z] for x, v, z in q["p"]]) for q in t.get("tu", [])] + [skin_line(q, nose, bf, 1) for q in t.get("FL", [])] + [skin_line(q, tail, br, -1) for q in t.get("RL", [])]
     spec["boxes"] = [dict(name=q["n"], mat=q.get("m", "paint"), taper=q.get("t", 1), box=[*q["b"][:4], -q["b"][5], -q["b"][4]]) for q in t.get("bx", [])]
+    spec["kit"] = t.get("K", [])
+    if cab:
+        n = len(axles); names = ["F", "R"] if n == 2 else ["F", "M", "R"] if n == 3 else ["F", "F2", "M", "R"]; dual = t.get("dual", [0] + [1] * (n - 1)); tw = t.get("tw", 28); tv = t.get("tv", W - 2)
+        spec["axles"] = [dict(n=names[i], x=x, r=r, rim=t.get("ri", .56) * r, w=tw, v=tv - tw / 2, dual=dual[i], k=t.get("k", 0), steer=names[i] == "F2") for i, (x, r) in enumerate(axles) if i]
     s = st["side"][2]; k = s["k"]
     spec["_side"] = dict(k=k, x0=s["x0"], w=s["w"], gy=s["gy"], flip=s["flip"])
     return json_safe(spec)

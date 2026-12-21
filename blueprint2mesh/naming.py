@@ -12,6 +12,6 @@ def describe(stem: str) -> dict:
     for k, b in [*OTHERS.items(), *sorted(BRANDS.items(), key=lambda q: -len(q[0]))]:
         if s == k or s.startswith(k + "-"): s = s[len(k):].strip("-"); break
     else: b, _, s = s.partition("-"); b = b.capitalize()
-    up = lambda w: w.upper() if len(w) <= 3 or re.search(r"\d", w) or re.fullmatch(r"[ivx]+", w) else w.capitalize()
+    up = lambda w: w.capitalize() if w in ("tow", "up", "cab", "van", "bus", "box", "new", "old", "mid", "sky", "top", "one", "ace", "fox", "ram", "fit", "and", "de", "la") else w.upper() if len(w) <= 3 or re.search(r"\d", w) or re.fullmatch(r"[ivx]+", w) else w.capitalize()
     t = " ".join(up(w) for w in s.split("-") if w)
     return dict(brand=b, title=(t + (" " + year if year else "")).strip())

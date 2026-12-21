@@ -17,3 +17,17 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `rs`, `rl`, `mi`, `hd`, `rp`, `sp`, `pf`, `pr` | rub strip, roof rail, mirror, handles, side repeater, spoiler, plates |
 | `tu`, `bx`, `ex`, `FL`, `RL` | extra tubes, boxes, profiles, raised lines on nose and tail |
 | `f`, `s`, `ar`, `k`, `ri`, `tw`, `col` | floor, sill, wheel arches, spokes, rim, tyre width, paint |
+
+## Trucks
+`cab` = x where the cab ends: the shell stops there and the rest is put together from the blocks in `K`. Extra axles come from `wh`; `dual` marks twin tyres, `tv` is the
+half width over the wheels. `kp` (pixels per cm) and `vc` (centre of the end views) fix the scale of a sheet by hand. A block has a name `n`, a material `m` and one shape:
+
+| shape | meaning |
+|---|---|
+| `s` + `v` | outline in the side view `[x, z]`, pulled from v0 to v1 (both sides when v0 > 0, unless `one`) |
+| `c` + `x` | half outline in the front view `[v, z]`, pulled along one or more `[x0, x1]`; `e` scales the ends, `c2` is another outline at the far end |
+| `b` | boxes `[x0, x1, v0, v1, z0, z1]` |
+| `a`, `b`, `p` | turned body between two points `[x, v, z]` with profile `[position 0..1, radius]` |
+| `fe` + `v` | mudguard `[x, z, radius, thickness, from angle, to angle, steps]` |
+| `sh` + `v`, `sr` + `x` | roller shutter on the side or the tail |
+| `at` + `cells` | two-layer lamp `[x, v0, v1, z0, z1]`, cells `head`, `turn`, `tail`, `rev`; `d` = -1 faces forward |

@@ -72,22 +72,23 @@ def straighten(g, t):
         m = np.zeros_like(g); x, y, w, h = map(int, v.box); m[y:y + h, x:x + w] = v.mask * 255; full[r] = m
     s = V["side"]
     if s.wheels and not {"wh", "gd", "r"} & set(t): _tyres(g, s, right)
-    k = s.box[2] / L * t.get("ks", 1); H = s.ground / k
+    k = t.get("kp") or s.box[2] / L * t.get("ks", 1); H = s.ground / k
     s.ground -= t.get("gd", 0) * k; H0, H = H, H - t.get("gd", 0)
     top = np.ceil(H) + 8; gy = s.box[1] + s.ground
+    if right and "kp" in t: s.box = (s.box[0] + s.box[2] - L * k, s.box[1], L * k, s.box[3])
     out["side"] = [(_warp(q, s.box[0] - 10 * k, gy - top * k, k, L + 20, top + 6, right)) for q in (g, full["side"])] + [dict(k=k, x0=s.box[0], w=s.box[2], gy=gy, flip=right, top=top)]
     out["wheels"] = [tuple(q) for q in t["wh"]] if "wh" in t else sorted([((L - (a + .5) / k) if right else (a + .5) / k, r / k) for a, _, r in s.wheels])
     if "r" in t: out["wheels"] = [(x, t["r"]) for x, _ in out["wheels"]]
     out["H"] = H
     if "top" in V:
-        v = V["top"]; kt = v.box[2] / L; m = v.mask; rows = np.where(m.sum(1) > .45 * m.shape[1])[0]; cy = v.box[1] + (rows.min() + rows.max() + 1) / 2
+        v = V["top"]; kt = t.get("kp") or v.box[2] / L; m = v.mask; rows = np.where(m.sum(1) > .45 * m.shape[1])[0]; cy = t.get("vc", {}).get("top") or v.box[1] + (rows.min() + rows.max() + 1) / 2
         out["top"] = [_warp(q, v.box[0] - 10 * kt, cy - 115 * kt, kt, L + 20, 230, t.get("top_nose", t.get("nose", "L")) == "R") for q in (g, full["top"])] + [dict(k=kt, x0=v.box[0], w=v.box[2], cy=cy, flip=t.get("top_nose", t.get("nose", "L")) == "R")]
     for r in ("front", "rear"):
         if r not in V: continue
         v = V[r]; m = v.mask
         if r in t.get("fb", {}): v.box = (*v.box[:3], v.box[3] * (1 - t["fb"][r] / H0))       # feet of the view, where a dimension line was taken in
-        kf = v.box[3] / H * t.get("kf", 1)
-        band = m[int(.55 * m.shape[0]):int(.8 * m.shape[0])]; xs = np.where(band.mean(0) > .5)[0]; xs = xs if len(xs) else np.array([0, m.shape[1] - 1]); cx = v.box[0] + (xs.min() + xs.max() + 1) / 2 + t.get("cx", {}).get(r, 0) * kf; gy = v.box[1] + v.box[3]
+        kf = t.get("kp") or v.box[3] / H * t.get("kf", 1)
+        band = m[int(.55 * m.shape[0]):int(.8 * m.shape[0])]; xs = np.where(band.mean(0) > .5)[0]; xs = xs if len(xs) else np.array([0, m.shape[1] - 1]); cx = v.box[0] + (xs.min() + xs.max() + 1) / 2 + t.get("cx", {}).get(r, 0) * kf; gy = v.box[1] + v.box[3]; cx = t.get("vc", {}).get(r, cx)
         out[r] = [_warp(q, cx - 115 * kf, gy - top * kf, kf, 230, top + 6, False) for q in (g, full[r])] + [dict(k=kf, cx=cx, gy=gy, top=top)]
     return out
 

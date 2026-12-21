@@ -856,6 +856,9 @@ def build(spec: dict) -> list[Part]:
             a, b, m = (np.array(c.lift(ux(x), v)) for x in (x0, x1, x0 + 6))
             sec.append([c.mm(*(a + [0, 0, 1])), c.mm(*(b + [0, 0, 1])), c.mm(*(m - [0, 0, 3.5]))])
         V, F = sweep(sec); P(f"hood_vent_{k}", V, F, ["trim"] * len(F), parent="hood")
+    if s.get("kit") or s.get("axles"):
+        from .kit import add_kit
+        add_kit(parts, s, c.mm)
     return parts
 
 
