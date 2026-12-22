@@ -43,7 +43,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `tp` | lower body drawing in towards an end, `[x where it starts, x where it is complete, [[z, inset], ...]]` |
 | `lp`, `lb`, `lx` | edge of the tail lid in the rear view as traced `[[v, z], ...]`; square lid `[half width, z0, z1]`; x of its upper edge |
 | `lines` | thin parts lying on the skin: path `l` in view `v`, width `w`, thickness `o`, material `m`, panel `on`, `lod` `hi` or `lo` |
-| `tt` | second paint colour inside these outlines, view `v` and polygon `p` |
+| `tt` | second paint colour inside these outlines, view `v` and polygon `p`, or another material `m` such as `soft` |
 | `ap`, `wp`, `wx`, `bl`, `rc` | arch outline that is not round (by number); windscreen post half width; windscreen widths exactly as traced; indicators in the front bumper `[v0, v1, z0, z1]`; inner upper cell of the tail lamp `[v, z]` |
 | `cp`, `er`, `lim`, `lamr`, `lame`, `crn`, `rsl`, `bw`, `wh_w` | roof crown exponent; side edge straight between its points; how far the drawn centre line may leave the traced one; stiffness of centre and edge line; rounding of its bends; rear window frame width; how far a chrome bumper reaches round; white wall radius |
 | `hp`, `hr`, `hs` | hood that wraps round the wings: outline in the front view, rear edge in the top view `[[x, v], ...]`, parts taken off in the side view |
@@ -65,6 +65,8 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `wc` | lower edge of the windscreen as drawn from above, `[[x, v], ..]` from the centre line outwards |
 | `wh_b` | hub standing out of the wheel: `hub` outline `[[radius, distance from the middle of the tyre], ..]`, `nuts` `[count, circle, radius, from, to]` |
 | `so` | flat-sided pieces standing on their own (load bed, mudguards, square bumper, lamps in them): name `n`, material `m`, and the outlines they fill, `side` (with `y` range), `front`, `top`, `box` `[x0, x1, v0, v1, z0, z1]`; `rev` turns an outline round axis `ax` at `at`; `hull` wraps blocks, `add` and `no` join and cut blocks, `skin` ends the piece this far outside the body; `lod` `hi` (MAX, ULTRA), `high` (down to HIGH), `lo` (HIGH and MEDIUM), `low` (MEDIUM only) |
+| `so` with `wing` | mudguard standing free of the body: `side` outline, `plan` `[[x, v], ..]`, `wide` `[[z, v], ..]`, `inner` `[[x, v], ..]`, `k` roundness of the outer edge, `rise` `[v0, v1, cm]` climbing towards the body; `nt` triangles of one half per level |
+| `kx` | an end view drawn wider or narrower than it is high: `{front: factor}` brings it to the true width |
 | `gr` with `{t:[x0,x1,v0,v1]}`, `bd` with `whole`, `tu` with `e` | roof window drawn from above; gutter in one piece over the doors; tube with rounded ends |
 
 ## Trucks

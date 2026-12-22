@@ -51,6 +51,13 @@ def _warp(src, x0, y0, k, w, h, flip):
     return out[:, ::-1] if flip else out
 
 
+def _wide(img, q):
+    """The view stretched sideways about its centre line by q."""
+    if q == 1: return img
+    c = img.shape[1] / 2
+    return cv2.warpAffine(img, np.array([[q, 0, c * (1 - q)], [0, 1, 0]], float), img.shape[1::-1], flags=cv2.INTER_LINEAR, borderValue=255 if img.max() > 1 else 0)
+
+
 def _tyres(g, v, right):
     """Grow the fitted circles to the outer edge of the tyre: follow the ink below each wheel."""
     x0, y0 = v.box[:2]; n = []
@@ -103,7 +110,8 @@ def straighten(g, t):
         if r in t.get("fb", {}): v.box = (*v.box[:3], v.box[3] * (1 - t["fb"][r] / H0))       # feet of the view, where a dimension line was taken in
         kf = t.get("kp") or v.box[3] / H * t.get("kf", 1)
         band = m[int(.55 * m.shape[0]):int(.8 * m.shape[0])]; xs = np.where(band.mean(0) > .5)[0]; xs = xs if len(xs) else np.array([0, m.shape[1] - 1]); cx = v.box[0] + (xs.min() + xs.max() + 1) / 2 + t.get("cx", {}).get(r, 0) * kf; gy = v.box[1] + v.box[3]; cx = t.get("vc", {}).get(r, cx)
-        out[r] = [_warp(q, cx - 115 * kf, gy - top * kf, kf, 230, top + 6, False) for q in (g, full[r])] + [dict(k=kf, cx=cx, gy=gy, top=top)]
+        wide = t.get("kx", {}).get(r, 1)                                # an end view drawn wider or narrower than it is high: brought to the true width
+        out[r] = [_wide(_warp(q, cx - 115 * kf, gy - top * kf, kf, 230, top + 6, False), wide) for q in (g, full[r])] + [dict(k=kf, cx=cx, gy=gy, top=top)]
     return out
 
 
