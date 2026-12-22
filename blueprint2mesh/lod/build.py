@@ -287,7 +287,14 @@ class Vehicle:
         if not b: return B
         O = s.spec["outline"]; at = {d["n"]: d for d in O if "n" in d}; f, e = at.get(b.get("from", "glass_base")), at.get(b.get("to", "tail_top"))
         if not f or not e: return B
-        w = b["wall"]; x0, x1 = max(f["c"][0], f["e"][0]) + w, e["c"][0] - w; x1 = b.get("end", x1) if not isinstance(b.get("end"), str) else x1; zt = -min(f["e"][1], e["e"][1]); hv = min(s.half(x, zt - 3) for x in np.linspace(x0, x1, 5)) - w; s.bedbox = (x0, x1, hv, zt - b["depth"] / 10); return B - box3(x0, x1, -4, hv, zt - b["depth"] / 10, 999)
+        w = b["wall"]; x0, x1 = max(f["c"][0], f["e"][0]) + w, e["c"][0] - w; x1 = b.get("end", x1) if not isinstance(b.get("end"), str) else x1; zt = -min(f["e"][1], e["e"][1]); hv = min(s.half(x, zt - 3) for x in np.linspace(x0, x1, 5)) - w; s.bedbox = (x0, x1, hv, zt - b["depth"] / 10); cut = box3(x0, x1, -4, hv, zt - b["depth"] / 10, 999)
+        if not s.S.open:                                                # wheel boxes: the arches stay covered inside the bed
+            for a in s.spec["arches"]: r = (a["a"] + a["b"]) / 2 + 2.5; cut -= M3.cylinder(90, r, r, 32).rotate((90, 0, 0)).translate((a["axle"][0], a["depth_v"] + 87.5, -a["axle"][1]))
+        B = B - cut
+        if s.S.open:                                                    # open car: nothing but pillars and header stands behind the windscreen
+            a, r = at["cowl"]["e"], at["roof_front"]["e"]; za, zr = -a[1] + 2, -r[1] - 4.5; k = (r[0] - a[0]) / (-r[1] + a[1]); xs = lambda z: a[0] + 11 + (z + a[1]) * k
+            zb = max(za, zt + 1); B = B - s.pr(poly_([(xs(zb), zb), (xs(zr), zr), (r[0] + 5, zr), (r[0] + 5, 999), (x0 + 30, 999), (x0 + 30, zb)]), "side", -4, 999, 0)
+        return B
 
     # ------------------------------------------------ paint
     def outer(s, V, T):
@@ -299,7 +306,7 @@ class Vehicle:
         if body:
             if s.max: m[~O & (f > -.7) & (C[:, 2] > s.S.floor + 1.5) & (n[:, 2] > -.5)] = "paint"
             for e, p in s.dark: k = ~O & ((C[:, 0] < 60) if e == "front" else (C[:, 0] > s.xe - 60)); k[k] = shapely.contains_xy(p, C[k][:, 1], C[k][:, 2]); m[k] = "grille"
-            if s.spec.get("bed") and hasattr(s, "bedbox"): a, b, h, z = s.bedbox; m[(C[:, 0] > a - .5) & (C[:, 0] < b + .5) & (C[:, 1] < h + .5) & (C[:, 2] > z - .5) & (np.abs(n[:, 2]) < .3) | (np.abs(C[:, 2] - z) < .3) & (C[:, 1] < h + .5) & (C[:, 0] > a) & (C[:, 0] < b)] = "trim"
+            if s.spec.get("bed") and hasattr(s, "bedbox"): a, b, h, z = s.bedbox; m[(C[:, 0] > a + .3) & (C[:, 0] < b - .3) & (C[:, 1] < h - .3) & (C[:, 2] > z + .3) & (f < -4)] = "trim"; m[(C[:, 0] > a - .5) & (C[:, 0] < b + .5) & (C[:, 1] < h + .5) & (C[:, 2] > z - .5) & (np.abs(n[:, 2]) < .3) | (np.abs(C[:, 2] - z) < .3) & (C[:, 1] < h + .5) & (C[:, 0] > a) & (C[:, 0] < b)] = "trim"
         return m.tolist()
 
     # ------------------------------------------------ triangles
