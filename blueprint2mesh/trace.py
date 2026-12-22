@@ -351,6 +351,7 @@ def build_spec(t: dict, g) -> dict:
     # ---- glass front and rear, hood, lids
     czf, czb = T(C[2]), T(C[1])
     ws = t.get("ws") or [None, None, czf - 2.5, czb + 3]
+    if czf - 1.2 < ws[2] < czf + 5 and not t.get("cab"): ws = [*ws[:2], czf - 1.2, *ws[3:]]     # the pane ends where the roof begins to bend
     eT, eB = half(*E[2]), half(*E[1])
     spec = dict(_comment="Built from traces/; units are centimetres, y = minus height.", scale=dict(x0=x_mid, ground=0, sx=10, sy=10, sz=10), floor=-floor, sill=-sill,
         body_width_by_height=width, plan_half_width=plan, bow_power=t.get("bp", 3), outline=o, crease=crease, side_lines=grid + [[[x, -z] for x, z in l] for l in t.get("ln", [])], arches=arches,

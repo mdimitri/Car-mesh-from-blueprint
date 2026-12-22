@@ -162,3 +162,8 @@ Look at the side, front, rear and top laid over the drawing, then at three-quart
 - A narrow moulding kept at a low level turns into teeth: leave it out completely.
 - Wobbling doors at HIGH: too few triangles for mouldings. Use the simple surface.
 - The width in the front view includes mirrors; the roof line includes aerials and roof racks. Take them out before measuring.
+- **Corner lamps.** Check how much of each drawn lamp the finished model fills (85 % or more), and that it does not run past its drawn outer edge. The outer edge may move only when the lamp really sits on the corner.
+- **Upright tails.** On vans and off-roaders with a steep tail the tailgate's upper shut line lies at one height, under the roof edge. A bowed line seen from above dips over the rear window.
+- **Windscreen top.** The pane ends where the roof line bends. A pane traced past the bend gives a dark band on the roof.
+- **Spare wheel.** Its sideways position is signed in the rear view. Check it against the rear drawing, not by habit.
+- **Height scale.** Overlay the roof before anything else: a side frame that misses the roof leaves the roof open and shifts every height.

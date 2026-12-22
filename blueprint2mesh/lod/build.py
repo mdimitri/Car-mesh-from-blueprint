@@ -91,16 +91,24 @@ class Vehicle:
             a, b = (k.intersection(LineString([(-99, z), (999, z)])).bounds for k in (p, q))
             if len(a) < 4 or len(b) < 4: continue
             v = a[0] + .85 * (min(a[2], s.half(far, z)) - a[0]); d = 0.; e = b[2] if fr else b[0]
-            while d < 14 and s.half(e + sg * d, z) < v: d += .5
+            while d < 20 and (s.half(e + sg * d, z) < v or float(s.f(*np.array([[e + sg * d], [min(v, a[0] + .5 * (a[2] - a[0]))], [z]], float))[0]) > .3): d += .5
             need.append(d)
         d = float(np.percentile(need, 70)) if need else 0.
         return shapely.affinity.translate(q, sg * d) if d > 1 else q
+    def beyond(s, p, q, fr):
+        """how much a lamp opened at the corner would grow past its outer edge in the end view, as a share of its width"""
+        a = b = 0.
+        for z in np.linspace(p.bounds[1], p.bounds[3], 13)[1:-1]:
+            u, v = (k.intersection(LineString([(-99, z), (999, z)])).bounds for k in (p, q))
+            if len(u) == 4 and len(v) == 4: a += max(0., s.half(v[2] if fr else v[0], z) - u[2]); b += u[2] - u[0]
+        return a / max(b, 1.)
     def corner(s, p, q, fr):
         """opens both outlines at the corner of the body, so that together they give one lamp running round it: the end view keeps its inner edge, the side view its far edge"""
         a, b = p.bounds, q.bounds; k = (a[3] - a[1]) / max(b[3] - b[1], .1)
         if .6 < k < 1.7: q = shapely.affinity.translate(shapely.affinity.scale(q, 1, k), 0, (a[1] + a[3] - b[1] - b[3]) / 2)     # a lamp has the same height in both views
         out = lambda g, d: unary_union([g, *[poly_([u, v, (v[0] + d, v[1]), (u[0] + d, u[1])]) for u, v in zip(g.exterior.coords[:-1], g.exterior.coords[1:]) if abs(u[1] - v[1]) > .05]])
-        return big(out(big(p), 30)), big(out(big(s.reach_in(p, q, fr)), -30 if fr else 30))
+        q = s.reach_in(p, q, fr)
+        return big(out(big(p), 3. if s.beyond(p, q, fr) > .42 else 30)), big(out(big(q), -30 if fr else 30))      # a lamp drawn clear of the corner keeps its outer edge
     def lamp_cut(s, q, g=0.):
         fr = q["end"] == "front"; L = s.xe; reach = 75 if fr else 70; p = round_off(list(q["p"].exterior.coords)[:-1], 0 if q["round"] else 1) if not q.get("rd") else q["p"]
         c = s.pr(p, "front", -20 if fr else L - reach, reach if fr else L + 20, g)
@@ -181,11 +189,13 @@ class Vehicle:
             n = hat["from"]; zl = -at["tail_bottom"]["c"][1] if "tail_bottom" in at else .4 * H; zl = t.get("lz") or zl; zt = -at["tail_top"]["e"][1]; zr = -at["tail_ridge"]["c"][1]; nw = hat["narrow"]; ed = [(-d["e"][1], s.half(d["e"][0], -d["e"][1])) for d in O[[k.get("n") for k in O].index(n):[k.get("n") for k in O].index("tail_top") + 1]]
             lin = np.polyfit(*zip(*ed), 1) if len(ed) > 1 and np.ptp([q[0] for q in ed]) > 8 else (0., np.mean([q[1] for q in ed])); wtop = lambda z: float(np.polyval(lin, z)) - hat["inset"] * .55; sd = hat.get("side"); lo = sd[1] if sd else nw; up = sd[0] if sd else nw; zz = -sd[2] if sd else zl + 6; lamp_top = max([q["p"].bounds[3] for q in Ls if q["end"] == "rear" and q["p"].bounds[1] < zt] or [zr]); lamp_top = min(max(lamp_top + 1, zz + 2), max(zt, zz + 3))
             if zl > lamp_top - 2 and not sd: lo = up = max(min(wtop(zz), s.half(at["tail_top"]["e"][0] - 6, zz) - 4), 20)      # the lid ends above the lamps
-            rp = [(-4, zl), (lo, zl), (max(lo, up) if up >= lo else lo, zl + 3), (up, zz), (up, lamp_top - .5)] + [(max(wtop(z), 20), z) for z in np.linspace(lamp_top + .5, H + 5, 12)] + [(-4, H + 5)]; rp = poly_(rp).simplify(.2)
+            c0, e0 = at[n]["c"][0], at[n]["e"][0]; c0 = hat.get("x0", c0); hi = H + 5; j = [k.get("n") for k in O].index(n); q = O[min(j + 3, len(O) - 1)]["c"]
+            if n == "roof_rear" and abs(e0 - c0) * (q[1] - at[n]["c"][1]) > 35 * max(q[0] - at[n]["c"][0], .5): hi = min(-at[n]["c"][1], -at[n]["e"][1]) - 2.5; c0 = e0 = min(c0, e0) - 6      # an upright tail: the upper edge of the lid lies at one height, not in one plan line
+            rp = [(-4, zl), (lo, zl), (max(lo, up) if up >= lo else lo, zl + 3), (up, zz), (up, lamp_top - .5)] + [(max(wtop(z), 20), z) for z in np.linspace(lamp_top + .5, max(hi, lamp_top + 1), 12)] + [(-4, max(hi, lamp_top + 1))]; rp = poly_(rp).simplify(.2)
             for q in s.LP:
                 if q["end"] == "rear" and q["tag"] == "light_tail" and (leaning(q["p"]) or q["s"] is not None and leaning(q["s"])): rp = big(rp.difference(unary_union([q["p"].buffer(.8), box(q["p"].bounds[2] - 1, q["p"].bounds[1], W + 30, q["p"].bounds[3])])))
             rp = round_off(rp.exterior.coords[:-1], 1, 60)
-            c0, e0 = at[n]["c"][0], at[n]["e"][0]; c0 = hat.get("x0", c0); dx = 1.5 if n == "roof_rear" else 3.; tp = curve(c0, e0, s.half(e0, -at[n]["e"][1]), dx); tp = poly_([*tp, (L + 40, tp[-1][1]), (L + 40, -4), (tp[0][0], -4)])
+            dx = 1.5 if n == "roof_rear" else 3.; tp = curve(c0, e0, s.half(e0, -at[n]["e"][1]), dx); tp = poly_([*tp, (L + 40, tp[-1][1]), (L + 40, -4), (tp[0][0], -4)])
             zc = -at[n]["e"][1]; ztop = 999 if n == "roof_rear" else 999
             panel(hat["name"], lambda g: (s.pr(rp, "front", c0 - 30, L + 40, g) ^ s.pr(tp, "top", 0, ztop, g)) - allcut)
         dp = {d["name"]: poly_([(x, -y) for x, y in d["outline"]]) for d in sp.get("doors", [])}
