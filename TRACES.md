@@ -38,6 +38,6 @@ half width over the wheels. `kp` (pixels per cm) and `vc` (centre of the end vie
 | `at` + `cells` | two-layer lamp `[x, v0, v1, z0, z1]`, cells `head`, `turn`, `tail`, `rev`; `d` = -1 faces forward |
 
 ## Extra data in the GLB
-Every moving part has its pivot on its hinge or axle and `extras.anim` with the axis and the opening limit in degrees. Plates are separate nodes with the pivot in the
+Every moving part has its pivot on its hinge or axle and `extras` with `hinge_axis` and the opening limit `open_angle` in degrees (wheels: `spin_axis`, `steer_axis`, `suspension_travel` in metres). Plates are separate nodes with the pivot in the
 centre of the plate, `extras` with width and height, and texture coordinates that fill the plate from 0 to 1. Lamp nodes carry their role (head, fog, turn, tail),
 the end of the car and the direction in which they shine.

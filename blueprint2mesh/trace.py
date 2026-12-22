@@ -39,7 +39,26 @@ def nudged(t: dict, d: float) -> dict:
     return q
 
 
+def with_turn(t: dict) -> dict:
+    """Give the outer end of the head lamp to the turn signal, for cars where the drawn one is too small to survive or was not drawn."""
+    q = dict(t); P = q.get("Hp")
+    if P:
+        a, b = min(z for _, z in P), max(z for _, z in P); lim = round(a + .24 * (b - a), 1); q["ht"] = ["below", lim]
+        q["Hr"] = [[v, max(z, lim + .8 * r), .8 * r] for v, z, r in (c for c in q.get("Hr", []) if len(c) < 4)]
+    elif q.get("H") and len(q["H"][0]) == 3: h = q["H"][0]; q["T"] = [[h[0] - 4, h[0] + 4, h[1] - h[2] - 2, h[1] - h[2] - 6]]
+    return q
+
+
 def build_closed(t: dict, g):
+    s, ps = _build_closed(t, g); names = {p.name for p in ps}
+    if "light_head_L" in names and not any(n.startswith("light_turn_F") for n in names):
+        s2, p2 = _build_closed(with_turn(t), g)
+        from .cage import check
+        if any(p.name.startswith("light_turn_F") for p in p2) and all(check(p)["closed"] for p in p2): return s2, p2
+    return s, ps
+
+
+def _build_closed(t: dict, g):
     """Spec and parts. A few plan stations can land so close to a panel edge that the sheet tears there; a slightly coarser plan outline or outlines moved by a few millimetres avoid that."""
     from .cage import build, check
     best = err = None
