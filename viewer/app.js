@@ -119,11 +119,11 @@ function clearModel() {
   state.parts = [];
 }
 
-const QUALITIES = ['max', 'ultra', 'high'];
+const QUALITIES = ['max', 'ultra', 'high', 'medium'];
 function variantFor(entry, want = state.quality) {   // wanted level, else the nearest one this car has
   const v = entry.variants || {};
   const i = QUALITIES.indexOf(want);
-  const order = [i, ...[1, 2].flatMap((d) => [i + d, i - d])].filter((k) => k >= 0 && k < 3).map((k) => QUALITIES[k]);
+  const order = QUALITIES.map((q, k) => [q, Math.abs(k - i), k]).sort((p, q) => p[1] - q[1] || p[2] - q[2]).map((p) => p[0]);
   const q = order.find((k) => v[k]) || 'max';
   return { q, url: v[q]?.url || entry.url, tris: v[q]?.tris ?? entry.tris };
 }
@@ -637,7 +637,7 @@ async function main() {
   let warn = '';
   if (/SwiftShader|Basic Render|llvmpipe|Software/i.test(gpu)) warn = '  ⚠ SOFTWARE rendering: turn on "Use graphics acceleration" in Chrome settings';
   else if (!/NVIDIA|GeForce|RTX|Radeon RX|Arc/i.test(gpu) && /Intel|UHD|Iris|Vega|Graphics/i.test(gpu)) warn = '  ⚠ integrated GPU: close ALL Chrome windows, then run start.bat again';
-  $('hud').textContent = 'viewer v8 · GPU: ' + gpu + warn;
+  $('hud').textContent = 'viewer v9 · GPU: ' + gpu + warn;
   let list = await loadManifest();
   $('empty').style.display = list.length ? 'none' : 'block';
   if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder', brand: 'Demo' }];

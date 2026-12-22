@@ -87,7 +87,7 @@ class H(http.server.SimpleHTTPRequestHandler):
                 if os.path.abspath(root) == LIB and "lod" in dirs: dirs.remove("lod")   # lod/<level>/ holds lower-detail copies
                 for f in sorted(files):
                     if f.lower().endswith((".glb", ".gltf")):
-                        if re.search(r"\.(ultra|high)\.(glb|gltf)$", f.lower()): continue   # detail levels are attached to the base car
+                        if re.search(r"\.(ultra|high|medium)\.(glb|gltf)$", f.lower()): continue   # detail levels are attached to the base car
                         rel = os.path.relpath(os.path.join(root, f), LIB).replace(os.sep, "/")
                         meta = {}
                         side = os.path.join(root, os.path.splitext(f)[0] + ".json")
@@ -100,7 +100,7 @@ class H(http.server.SimpleHTTPRequestHandler):
                         tris = ex.get("_tris")
                         variants = {"max": {"url": "/lib/" + urllib.parse.quote(rel), "tris": tris}}
                         stem_rel, ext = os.path.splitext(rel)
-                        for q in ("ultra", "high"):
+                        for q in ("ultra", "high", "medium"):
                             for cand in (stem_rel + "." + q + ext, "lod/" + q + "/" + rel):    # name.ultra.glb  or  lod/ultra/name.glb
                                 lp = os.path.join(LIB, cand)
                                 if os.path.isfile(lp):
