@@ -712,7 +712,9 @@ def lamp_cluster(B, tag, depth=24.0, spots=()):
         for i in range(n):
             j = (i + 1) % n
             B.tri(loop[i], loop[j], base + j, "underbody"); B.tri(loop[i], base + j, base + i, "underbody")
-        for t in _plate(back): B.tri(*[base + i for i in t], "underbody")
+        ix = {k: base + i for i, k in enumerate(loop)}                 # the back follows the lamp, so that it never stands in front of the cluster
+        for k in sorted({i for q in fs for i in q} - set(ix)): ix[k] = len(B.V); B.V.append(V[k] - N[k] * (D + 6))
+        for q in fs: B.tri(*[ix[i] for i in q], "underbody")
         v, f = _slab(V, fs, N, loop, 0, 3, min(1.0, .05 * slim)); add("glass", v, f, ["lens"] * len(f))
         v, f = _slab(V, fs, N, loop, D, 3, min(1.5, .08 * slim)); add("cluster", v, f, ["reflector"] * len(f))
         for mat in sorted({M[i] for i in grp}):

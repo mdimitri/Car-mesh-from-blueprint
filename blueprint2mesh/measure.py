@@ -66,6 +66,10 @@ def _tyres(g, v, right):
 
 def straighten(g, t):
     """Returns {role: (image, mask, geometry)}; geometry maps cm to sheet pixels for overlays."""
+    if t.get("vt"):                                                   # top view drawn upright, nose up (nose down with a fifth value): turn it and put it under the sheet
+        x, y, w, h = t["vt"][:4]; q = np.rot90(g[y:y + h, x:x + w], -1 if t["vt"][4:] else 1); q = q if t.get("nose", "L") == "L" else q[:, ::-1]
+        n = np.full((g.shape[0] + w + 20, max(g.shape[1], h)), 255, g.dtype); n[:g.shape[0], :g.shape[1]] = g; n[g.shape[0] + 10:g.shape[0] + 10 + w, :h] = q
+        t = {**t, "box": {**t["box"], "top": [0, g.shape[0] + 10, h, w]}}; g = n
     V = views(g, t); L = t["L"]; out = {}; right = t.get("nose", "L") == "R"
     full = {}
     for r, v in V.items():

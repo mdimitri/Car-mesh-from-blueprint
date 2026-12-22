@@ -7,6 +7,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 |---|---|
 | `L`, `nose`, `swap`, `box` | real length, nose left/right, front/rear swapped, view boxes `[x, y, w, h]` in pixels of the 1024-wide sheet |
 | `wh`, `r`, `gd`, `kf`, `cx`, `fb` | corrections: wheels `[x, radius]`, tyre radius, ground line, scale and centre of the end views |
+| `vt` | top view drawn upright: `[x, y, w, h]` in sheet pixels, nose up; a fifth value 1 means nose down |
 | `E`, `C` | where the side turns into hood, glass and roof (hood front, cowl, roof front, roof rear, glass base on sedans, tail top); x of the same points on the centre line |
 | `top`, `nz`, `tz`, `w`, `p`, `W` | corrections of roof line, nose, tail, half width by height, half width by length, full width |
 | `g`, `d`, `dn` | side windows; door edges (x at the belt, x at the sill); door names |
@@ -16,6 +17,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `soft`, `sm`, `chk` | folding top; even roof curve; ignore frames and aerials above the roof |
 | `ht`, `rt`, `rr` | the turn or reverse cell inside a lamp: `["outer", v]`, `["above", z]`, `["below", z]` |
 | `Go`, `Ro` | openings in the nose and tail as drawn: `p` outline `[[v, z], ...]` (half, from the centre line), `s` slats such as `h4` or `v7`, `m` material |
+| `lip` | how far (cm) the rear edge of the boot lid may stand out over the tail below it; also keeps the front edge of the hood from standing out over the nose |
 | `pt`, `mo`, `noE` | tolerance of the plan outline, roundness of the mirrors, keep the hood edge as traced |
 | `G`, `Gs`, `P`, `PR`, `BF`, `BR` | grille, slats, dark openings front and rear, bumpers |
 | `ws`, `rg`, `hh`, `ld`, `lz`, `lid`, `bed` | windscreen, rear glass, hood width, lid width and lower edge, no lid, pick-up bed `[wall, depth]` |
