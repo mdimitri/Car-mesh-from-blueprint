@@ -666,7 +666,10 @@ def _bowl(poly, at, n, D):
     return V, F, K
 
 
-def lamp_cluster(B, tag, depth=42.0, spots=()):
+LAMP_DEPTH = 14          # smallest distance between glass and cluster, millimetres
+
+
+def lamp_cluster(B, tag, depth=24.0, spots=()):
     """Turn the faces tagged `tag` into two-layer lamps: a clear cover in front, the cluster with its cells behind it.
     Returns {part name suffix: (V, F, materials)}; the body is closed behind with a recess."""
     sel = [i for i, t in enumerate(B.tag) if t == tag]
@@ -702,7 +705,7 @@ def lamp_cluster(B, tag, depth=42.0, spots=()):
     out = {}
     def add(name, v, f, m): out.setdefault(name, []).append((v, f, m))
     for grp in islands(range(len(F))):
-        fs = [F[i] for i in grp]; loop = _ring(fs); size = np.sqrt(area(grp)); D = float(np.clip(.28 * size, 14, depth))
+        fs = [F[i] for i in grp]; loop = _ring(fs); size = np.sqrt(area(grp)); D = float(np.clip(.2 * size, LAMP_DEPTH, max(depth, LAMP_DEPTH)))
         per = np.linalg.norm(V[loop] - np.roll(V[loop], -1, 0), axis=1).sum(); slim = 2 * area(grp) / per      # half the width of a slim lamp
         D = min(D, 1.2 * slim + 8)
         base, n = len(B.V), len(loop); back = V[loop] - N[loop] * (D + 6); B.V += list(back)
@@ -915,11 +918,14 @@ def build(spec: dict) -> list[Part]:
             V, F = sweep(sec)
             P(f"light_turn_F{sd}", V, F, ["indicator_lens"] * len(F), tuple(V.mean(0)), extras=light_info("light_turn_F", V, c))
     fp, rp = s.get("front_plate"), s.get("rear_plate")
+    on = lambda key, q: bool(s.get(key)) and min(s[key]["y"][1], q["y"][1]) - max(s[key]["y"][0], q["y"][0]) > 1.5      # a plate that sits on the bumper lies in front of it
+    if fp and on("bumper_front", fp): fp = {**fp, "x": min(fp["x"], min(x for _, x in s["bumper_front"]["path"]) - .8)}
     if fp: V, F = hexa(c.mm(fp["x"] + 3, -fp["v"], fp["y"][1]), c.mm(fp["x"], fp["v"], fp["y"][0])); P("plate_front", V, F, ["plate"] * 12, tuple(V.mean(0)), extras=plate_info(V, "front"))
     ry = lambda y: c.u_at("tail_top", "rear_bottom", y)
     if rp:
         xs = [max(c.lift(ry(y), v)[0] for v in (0, rp["v"] / 2, rp["v"])) for y in rp["y"]]; ym = sum(rp["y"]) / 2; xm = max(c.lift(ry(y), v)[0] for v in (0, rp["v"]) for y in (ym, .5 * (ym + rp["y"][0]), .5 * (ym + rp["y"][1])))
         lift_ = max(0, xm - min(xs) if min(xs) < max(xs) - 6 else xm - sum(xs) / 2); xs = [x + lift_ for x in xs]          # flat plate just outside the bowed tail
+        if on("bumper_rear", rp): out = max(x for _, x in s["bumper_rear"]["path"]) + .2; xs = [max(x, out) for x in xs]
         sec = [[c.mm(x + o, v, y) for y, x, o in ((rp["y"][0], xs[0], -3), (rp["y"][0], xs[0], .8), (rp["y"][1], xs[1], .8), (rp["y"][1], xs[1], -3))] for v in (-rp["v"], rp["v"])]
         V, F = sweep(sec); P("plate_rear", V, F, ["plate"] * len(F), tuple(V.mean(0)), extras=plate_info(V, "rear"), parent=lid if lid and rp["y"][1] < c.C[c.idx[s["hatch"].get("to", "tail_ridge")], 1] else None)
     for q in s.get("tubes", []):                                     # round bars: roll bars, racks, guards; path in (x, v, y)
@@ -943,11 +949,22 @@ def build(spec: dict) -> list[Part]:
             V, F = sweep(sec); P(x["name"] + {1: "L", -1: "R"}[sg] * isinstance(x["v"], list), V, F, [x["mat"]] * len(F), parent=x.get("parent"))
 
     # ---- side details
+    tris = np.vstack([q.V[np.asarray(q.F)] for q in parts if q.name == "body" or q.name.startswith("door_")])
+    tris = tris[tris[:, :, 1].min(1) > 0]
+    def skin(x, y):
+        """Half width of the finished body at a point of the side view: details lie on its facets, not on the ideal curve."""
+        p = c.mm(x, 0, y)[[0, 2]]; a, b, d = (tris[:, i][:, [0, 2]] for i in range(3)); u, v, w = b - a, d - a, p - a
+        k = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]; k = np.where(np.abs(k) < 1e-6, np.nan, k)
+        s_, t_ = (w[:, 0] * v[:, 1] - w[:, 1] * v[:, 0]) / k, (u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]) / k
+        with np.errstate(invalid="ignore"): i = np.where((s_ >= -1e-6) & (t_ >= -1e-6) & (s_ + t_ <= 1 + 1e-6))[0]
+        z = tris[i, 0, 1] + s_[i] * (tris[i, 1, 1] - tris[i, 0, 1]) + t_[i] * (tris[i, 2, 1] - tris[i, 0, 1])
+        h = c.half(x, y); z = z / c.sy
+        return float(z.max()) if len(z) and abs(z.max() - h) < 12 else h
     for sd, sg in (("L", 1), ("R", -1)):
         def slab(quad, out, mat):
             """Thin closed plate lying on the body side; `quad` in side-view pixels."""
-            o = [c.mm(x, sg * (c.half(x, y) + out), y) for x, y in quad]
-            i = [c.mm(x, sg * (c.half(x, y) - 1), y) for x, y in quad]
+            o = [c.mm(x, sg * (skin(x, y) + out), y) for x, y in quad]
+            i = [c.mm(x, sg * (skin(x, y) - 1), y) for x, y in quad]
             V = np.array(o + i); n = len(quad)
             F = [list(t) for t in _plate(np.array(o))] + [[n + k for k in t[::-1]] for t in _plate(np.array(o))]
             for a in range(n):
@@ -961,13 +978,16 @@ def build(spec: dict) -> list[Part]:
             for d in doors.values():
                 if d.intersects(mid):
                     b = d.intersection(mid).bounds; cuts |= {b[0], b[2]}
-            cuts = sorted(cuts)
+            cuts = [c for i, c in enumerate(sorted(cuts)) if not i or c - sorted(cuts)[i - 1] > 6 or c == xb]        # no gap where two doors meet
             for k, (x0, x1) in enumerate(zip(cuts, cuts[1:])):
                 x0, x1 = x0 + .5, x1 - .5
                 if x1 - x0 < 3: continue
                 m = Point((x0 + x1) / 2, (top((x0 + x1) / 2) + bot((x0 + x1) / 2)) / 2)
                 door = next((n + sd for n, d in doors.items() if d.contains(m)), None)
-                V, F, m = slab([(x0, top(x0)), (x0, bot(x0)), (x1, bot(x1)), (x1, top(x1))], rs.get("out", 1.3), rs.get("mat", "trim"))
+                sec = []; o_ = rs.get("out", 1.3); m = rs.get("mat", "trim")
+                for x in np.linspace(x0, x1, max(2, int((x1 - x0) / 22) + 2)):      # follows the curve of the side
+                    h0, h1 = (max(skin(q, f(q)) for q in (x, max(x - 9, x0), min(x + 9, x1))) for f in (top, bot)); sec.append([c.mm(x, sg * h, y) for h, y in ((h0 - 1.2, top(x)), (h0 + o_, top(x)), (h1 + o_, bot(x)), (h1 - 1.2, bot(x)))])
+                V, F = sweep(sec)
                 P(f"rub_strip_{m0}{k}{sd}", V, F, [m] * len(F), parent=door)
         for k, hd in enumerate(s.get("handles", [s["handle"]] if s.get("handle") else [])):
             (x0, x1), (y0, y1) = hd["x"], hd["y"]

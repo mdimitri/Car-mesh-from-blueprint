@@ -72,7 +72,18 @@ def _build_closed(t: dict, g):
     return best[1], best[2]
 
 
+def tidy(t: dict) -> dict:
+    """Keep the side windows below the edge of the roof and the head lamps below the edge of the hood: a pane or lens that touches the edge bends it."""
+    q = dict(t); E = t["E"]; xs, zs = [p[0] for p in E], [p[1] for p in E]
+    if not t.get("noT"):
+        lim = lambda x: float(np.interp(x, xs, zs)) - 2.2
+        q["g"] = [[[x, round(min(z, max(lim(x), E[1][1] + 6)), 1)] if E[1][0] < x < E[-2][0] else [x, z] for x, z in w] for w in t.get("g", [])]
+        if t.get("Hp"): q["Hp"] = [[v, min(z, E[0][1] - 2)] for v, z in t["Hp"]]
+    return q
+
+
 def build_spec(t: dict, g) -> dict:
+    t = tidy(t)
     st = straighten(g, t); m = measure(st, t); L, H, W = t["L"], st["H"], m["W"]
     xs, top = m["xs"].astype(float), m["top"]
     if t.get("top"):                                                  # corrections of the roof line, e.g. to leave out a roof rack
@@ -99,6 +110,10 @@ def build_spec(t: dict, g) -> dict:
     if len(wh) > 2: arches.insert(1, dict(arches[1], axle=[wh[1][0], -wh[1][1]], end="M"))
     # ---- outline: E = where the side turns into hood, glass and roof; C = centre line
     E, Cz = [np.array(p, float) for p in t["E"]], [q[1] if isinstance(q, list) else None for q in t["C"]]; C = [q[0] if isinstance(q, list) else q for q in t["C"]]; sedan = len(E) == 6
+    if not t.get("noT") and not t.get("soft") and C[3] - C[2] > 40:   # a roof has no dents: noise and shut lines in the drawn line do not count
+        k = (xs >= C[2]) & (xs <= C[3]); top[k] = np.minimum(bulge(xs[k], med(top[k], 9)), top[k] + 12)
+    if not t.get("noT"):                                              # the edge of the roof lies below its crown
+        for i in (2, 3): E[i][1] = min(E[i][1], max((T(E[i][0]) if Cz[i] is None else Cz[i]) - 3.5, E[1][1] + 8))
     names = ["hood_front", "cowl", "roof_front", "roof_rear"] + (["glass_base"] if sedan else []) + ["tail_top"]
     pl = m["plan"]; pm = pl.max()
     if not cab and len(wh) > 1:                                       # a badly measured top view must not leave the wheels outside the body
@@ -124,10 +139,18 @@ def build_spec(t: dict, g) -> dict:
         sill_ = sill; fix = [z for z in wraps(("R", "RT", "RR") if back else ("H", "T", "FG")) if sill + 2.2 < z < zt - 1]
         keep = sorted([sill, *fix] + [q for q in keep if q > sill + 2.2 and all(abs(q - z) > 2.2 for z in fix)])
         return [(q, float(np.interp(q, zs, line))) for q in keep[::-1]]
-    if t.get("nz"): p = np.array(sorted([z, x] for x, z in t["nz"]), float); k = (zs >= p[0, 0]) & (zs <= p[-1, 0]); nose[k] = np.interp(zs[k], p[:, 0], p[:, 1])
-    if t.get("tz"): p = np.array(sorted([z, x] for x, z in t["tz"]), float); k = (zs >= p[0, 0]) & (zs <= p[-1, 0]); tail[k] = np.interp(zs[k], p[:, 0], p[:, 1])
+    if not t.get("noT"):                                              # below the bumpers the body slopes in gently; exhausts, dimension lines and gaps do not count
+        low = int(np.searchsorted(zs, .34 * H))
+        for line, sg, key in ((nose, 1, "nz"), (tail, -1, "tz")):
+            if t.get(key) or cab: continue
+            far = (line[low:low + int(.2 * H)] * sg).min()
+            for i in range(low - 1, -1, -1): line[i] = sg * np.clip(sg * line[i], max(far - 1, sg * line[i + 1] - .15), sg * line[i + 1] + .6)
+    if t.get("nz"): p = np.array(sorted([z, x] for x, z in t["nz"]), float); k = (zs >= p[0, 0]) & (zs <= p[-1, 0]); nose[k] = np.interp(zs[k], p[:, 0], p[:, 1]); k = zs < p[0, 0]; nose[k] = p[0, 1] + .4 * (p[0, 0] - zs[k])
+    if t.get("tz"): p = np.array(sorted([z, x] for x, z in t["tz"]), float); k = (zs >= p[0, 0]) & (zs <= p[-1, 0]); tail[k] = np.interp(zs[k], p[:, 0], p[:, 1]); k = zs < p[0, 0]; tail[k] = p[0, 1] - .4 * (p[0, 0] - zs[k])
     if "bow" not in t:                                                # the corner of nose and tail meets the traced edge of hood and lid
         bf = float(np.clip(E[0][0] - np.interp(E[0][1] - 4, zs, nose), 7, bf)); br = float(np.clip(np.interp(E[-1][1] - 4, zs, tail) - E[-1][0], 6, br))
+    if not t.get("noT") and not cab and Cz[0] is None:                # the side end of the hood edge lies behind the nose line, never ahead of it
+        E[0][0] = max(E[0][0], min(float(np.interp(E[0][1], zs, nose)) + 5, E[1][0] - 30, x1 - 20))
     skin = {}
     for key, line, sg in (("BF", nose, 1), ("BR", tail, -1)):          # the body runs straight behind a separate bumper
         skin[key] = line.copy()
@@ -136,23 +159,29 @@ def build_spec(t: dict, g) -> dict:
             v = np.interp(zs[k], [b - 1.5, a + 1.5], [lo, hi]); line[k] = np.maximum(v, out) if sg > 0 else np.minimum(v, out)
     o = []; add = lambda e, c, n=None: o.append({"e": [round(e[0], 2), round(-e[1], 2)], "c": [round(c[0], 2), round(-c[1], 2)], **({"n": n} if n else {})})
     lim_f = x1 - ar[0] - fl - 2.5; lim_r = x2 + ar[1] + fl + 2.5
-    k = zs < E[0][1] + 4; nose[k] = np.minimum(nose[k], lim_f - 6); k = zs < E[-1][1] + 4; tail[k] = np.maximum(tail[k], lim_r + 6)
+    over = lambda z, i: 2.2 * np.maximum(np.asarray(z, float) - (r1 + arches[0]["b"] if i else r2 + arches[-1]["b"]) - 5, 0)      # above the wheel arch the corner may lie further back
+    k = zs < E[0][1] + 4; nose[k] = np.minimum(nose[k], lim_f - 6 + over(zs[k], 1)); k = zs < E[-1][1] + 4; tail[k] = np.maximum(tail[k], lim_r + 6 - over(zs[k], 0))
     F = face(nose, min(E[0][1], T(C[0]) if Cz[0] is None else Cz[0]) , False)[::-1]
+    fold = False
+    if not cab and Cz[0] is None and not t.get("noT") and E[0][0] > 45:      # no fold where a long, flat nose line runs on under the front edge of the hood
+        hf = max(C[0], min(float(np.interp(T(C[0]), zs, nose)), E[0][0] - 1.5)); fold = F[-1][1] > hf - .8; F = [(z, min(x, hf - .8 - .25 * max(E[0][1] - z, 0))) if z > .55 * E[0][1] else (z, x) for z, x in F]
     ff = F[0]; add((min(ff[1] + bf + 2, lim_f), floor), (ff[1] + 2, floor), "nose_bottom")
-    for i, (z, x) in enumerate(F): add((min(x + bf, lim_f), z), (x, z), "grille_top" if i == len(F) - 1 else "grille_bottom" if i == 1 else None)
+    for i, (z, x) in enumerate(F): add((min(x + bf, lim_f + float(over(z, 1)), max(E[0][0] - .5 - .25 * (E[0][1] - z), x + 1) if fold else 999), z), (x, z), "grille_top" if i == len(F) - 1 else "grille_bottom" if i == 1 else None)
     steps = {"cowl": 4, "roof_front": 3, "roof_rear": 6, "glass_base": 3, "tail_top": 3 if sedan else 4}
     prev = None
     for k, n in enumerate(names):
         e, c = E[k], np.array([C[k], T(C[k]) if Cz[k] is None else Cz[k]])
         if n == "tail_top" and c[1] < e[1] - 1: c = np.array([float(np.interp(e[1] + 1.5, zs, tail)), e[1] + 1.5])
         if n == "hood_front" and c[1] < e[1] - 3: c = np.array([float(np.interp(e[1] + 1, zs, nose)), e[1] + 1.])
+        if n == "hood_front" and Cz[k] is None and not cab:           # the front edge of the hood lies on the drawn nose line, not over it
+            c[0] = max(c[0], min(float(np.interp(c[1], zs, nose)), e[0] - 1.5))
         steep = prev is not None and n in ("tail_top", "roof_front") and abs(e[1] - prev[0][1]) > 1.7 * abs(e[0] - prev[0][0])
         if steep:                                                     # an upright windscreen or tail: follow the outline by height, not by length
             (e0, c0) = prev; line = tail if n == "tail_top" else nose; X = lambda z: float(np.interp(z, zs, line)); q = max(2, int(abs(e[1] - e0[1]) // 14))
             if n == "tail_top": c = np.array([X(e[1] + 1.5), e[1] + 1.5])
             for i in range(1, q):
-                f = i / q; z = c0[1] + f * (c[1] - c0[1]); d = X(z) - (c0[0] + f * (c[0] - c0[0]))
-                add((e0[0] + f * (e[0] - e0[0]) + .8 * d, e0[1] + f * (e[1] - e0[1])), (X(z), z), None)
+                f = i / q; z = c0[1] + f * (c[1] - c0[1]); xl = c0[0] + f * (c[0] - c0[0]); d = float(np.clip(X(z) - xl, -9, 9))
+                add((e0[0] + f * (e[0] - e0[0]) + .8 * d, e0[1] + f * (e[1] - e0[1])), (xl + d, z), None)
         elif prev is not None:
             (e0, c0) = prev; q = min(steps[n], max(int(np.hypot(*(c - c0)) // 7), 2 if n == 'cowl' and not t.get('nohood') else 1))
             for i in range(1, q):
@@ -171,7 +200,8 @@ def build_spec(t: dict, g) -> dict:
     def clear(q):
         """A lamp that runs round the corner has to end behind the corner."""
         if q.get("wrap"):
-            y = q.get("wrap_y", q["y"]); xs_ = [d["e"][0] for d in o if (d["e"][0] < mid) == (q["end"] == "front") and y[0] - 3 < d["e"][1] < y[1] + 3]
+            y = q.get("wrap_y", q["y"]); names_ = [d.get("n") for d in o]; o_ = o[:names_.index("hood_front")] if q["end"] == "front" else o[names_.index("tail_top") + 1:]      # only the nose or tail itself, not the side line above it
+            xs_ = [d["e"][0] for d in o_ if y[0] - 3 < d["e"][1] < y[1] + 3]
             if xs_: q["wrap"] = [max(k, max(xs_) + 3) if q["end"] == "front" else min(k, min(xs_) - 3) for k in q["wrap"]]
         return q
     ring = Polygon([d["e"] for d in o]).buffer(0)
@@ -274,19 +304,25 @@ def build_spec(t: dict, g) -> dict:
         a, b = t[key][:2]; z = (a + b) / 2; k = (zs >= b) & (zs <= a); xc = float((np.min if sg > 0 else np.max)(line[k])); bw = bf if sg > 0 else br
         xe = min(xc + bw, lim_f - 1) if sg > 0 else max(xc - bw, lim_r + 1); ve = half(xe, z)
         path = [[v, xc + (xe - xc) * f ** 3] for f, v in ((f, f * (ve + 2)) for f in (0, .4, .7, .85, .95, 1))]
+        if len(t[key]) > 3: path = [[v, x - sg * t[key][3]] for v, x in path]
         end = lim_f + 1 if sg > 0 else lim_r - 1
         for f in (.12, .3, .55, .8, 1):
             x = xe + f * (end - xe)
-            if abs(end - xe) > 6: path.append([max(half(x, z) + 2.2, path[-1][0] + .05), x])
+            if abs(end - xe) > 6: path.append([max(max(half(x, q) for q in (a, z, b)) + 2.6, path[-1][0] + .05), x])
         spec[name] = dict(y=[-a, -b], path=path, depth=6, mat={"c": "chrome", "p": "paint"}.get(t[key][2] if len(t[key]) > 2 else "", "bumper"))
     zp = t.get("pf", 42); hw = 10.5 / 2; pv = t.get("pw", 26)
-    if zp: spec["front_plate"] = dict(v=pv, y=[-zp - hw, -zp + hw], x=float(np.min(skin["BF"][(zs > zp - 5) & (zs < zp + 5)])) - (1.2 if t.get("BF") and t["BF"][1] - 5 < zp < t["BF"][0] + 5 else .8))
+    ext = lambda key: t[key][3] if t.get(key) and len(t[key]) > 3 else 0      # a bumper that stands further out than drawn
+    if zp: spec["front_plate"] = dict(v=pv, y=[-zp - hw, -zp + hw], x=min(float(np.min(skin["BF"][(zs > zp - 5) & (zs < zp + 5)])), *(float(np.interp(q, [z for z, _ in F], [x for _, x in F])) for q in (zp - 5, zp, zp + 5))) - (1.2 if t.get("BF") and t["BF"][1] - 5 < zp < t["BF"][0] + 5 else .8) - ext("BF") - (1.6 if any(min(z for _, z in q["p"]) < zp + 4 and max(z for _, z in q["p"]) > zp - 4 and min(v for v, _ in q["p"]) < pv for q in t.get("Go", [])) else 0))
     zp = t.get("pr", 70)
     if zp: spec["rear_plate"] = dict(v=pv, y=[-zp - hw, -zp + hw])
     if t.get("rs"):
         a, b, h = t["rs"][:3]; za = x1 + ar[0] + fl + 2; zb = cab or x2 - ar[1] - fl - 2; f = lambda z, x, s: s * float(np.sqrt(max((ar[0] + fl) ** 2 - (z - r1) ** 2, 0)))
         xa, xb = x1 + f(a, 0, 1) + 2, cab - 4 if cab else x2 - f(b, 0, 1) - 2
-        spec["rub_strips"] = [dict(front=[[xa, -a - h / 2], [xa, -a + h / 2]], rear=[[xb, -b - h / 2], [xb, -b + h / 2]], mat=t["rs"][3] if len(t["rs"]) > 3 else "trim", out=1.2)]
+        spec["rub_strips"] = []
+        for q in (t["rs"], t.get("rs2")):                             # one strip, and a dark sill when there is a second
+            if not q: continue
+            a, b, h = q[:3]; xa = x1 + f(a, 0, 1) + 2; xb = cab - 4 if cab else x2 - f(b, 0, 1) - 2
+            spec["rub_strips"].append(dict(front=[[xa, -a - h / 2], [xa, -a + h / 2]], rear=[[xb, -b - h / 2], [xb, -b + h / 2]], mat=q[3] if len(q) > 3 else "trim", out=1.2))
     if doors:
         hz = t.get("hd", belt - 11); hs = []
         for i, (n, c) in enumerate(doors[:2]):
@@ -296,10 +332,10 @@ def build_spec(t: dict, g) -> dict:
         spec["handles"] = hs
     gx = min(x for x, _ in t["g"][0]) if t.get("g") else E[1][0] + 10
     mi = t.get("mi", [gx + 9, belt + 9]); mv = t.get("mv", [W + 3, W + 20]); mh = t.get("mh", 6.5)
-    if mi: spec["mirror"] = dict(base=[mi[0], -(belt + .5)], arm_v=0, housing_v=mv, housing_y=[-mi[1] - mh, -mi[1] + mh], x=[mi[0] - 5, mi[0] + 6], mat=t.get("mm", "paint"), round=t.get("mo", .55))
+    if mi: spec["mirror"] = dict(base=[mi[0], -t.get("mz", belt + .5)], arm_v=0, housing_v=mv, housing_y=[-mi[1] - mh, -mi[1] + mh], x=[mi[0] - 5, mi[0] + 6], mat=t.get("mm", "paint"), round=t.get("mo", .55))
     if t.get("rl"):
-        q = t["rl"]; x0, x_1 = (q if isinstance(q, list) else (C[2] + 24, C[3] - 8)); n = np.linspace(x0, x_1, 6)
-        ez = lambda x: float(np.interp(x, [k["e"][0] for k in o], [-k["e"][1] for k in o])); v = lambda x: half(x, ez(x)) - 5
+        q = t["rl"]; x0, x_1 = (q if isinstance(q, list) else (C[2] + 24, min(C[3] - 8, E[3][0] - 6))); n = np.linspace(x0, x_1, 6)
+        i0, i1 = (next(i for i, k in enumerate(o) if k.get("n") == n) for n in ("cowl", "tail_top")); ez = lambda x: float(np.interp(x, [k["e"][0] for k in o[i0:i1 + 1]], [-k["e"][1] for k in o[i0:i1 + 1]])); v = lambda x: half(x, ez(x)) - 5
         fit = np.polyfit(n, [.22 * T(x) + .78 * ez(x) for x in n], 2); Z = lambda x: float(np.polyval(fit, x))      # the rail lies on the edge of the roof
         spec["roof_rail"] = dict(v=[[x0, x_1], [v(x0), v(x_1)]], h=2.4, mat=t.get("rm", "trim"), line=[[x0 - 4, -Z(x0) + 2.5]] + [[float(x), -Z(x) - 3.2] for x in n] + [[x_1 + 4, -Z(x_1) + 2.5]])
     if t.get("rp"): x, z = t["rp"]; spec["repeater"] = dict(x=[x - 2.5, x + 2.5], y=[-z - 1.4, -z + 1.4])
