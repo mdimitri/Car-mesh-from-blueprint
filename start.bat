@@ -62,7 +62,10 @@ set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%LocalAppData%\Google\Chrome\Application\chrome.exe"
 if exist "%CHROME%" (
-  start "" "%CHROME%" --app=http://localhost:8765/ --start-fullscreen --ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy --use-angle=d3d11
+  rem Windows: make Chrome use the high-performance GPU (RTX) - same as Settings > Display > Graphics > High performance
+  reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%CHROME%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1
+  rem own profile = own Chrome process, so the GPU flags apply even if your normal Chrome is already open
+  start "" "%CHROME%" --user-data-dir="%LocalAppData%\CarViewerChrome" --no-first-run --app=http://localhost:8765/ --start-fullscreen --ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy --use-angle=d3d11
 ) else (
   start "" http://localhost:8765/
 )

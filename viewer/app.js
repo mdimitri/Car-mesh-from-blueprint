@@ -570,7 +570,11 @@ async function main() {
   };
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  $('hud').textContent = 'viewer v6 · GPU: ' + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown');
+  const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown';
+  let warn = '';
+  if (/SwiftShader|Basic Render|llvmpipe|Software/i.test(gpu)) warn = '  ⚠ SOFTWARE rendering: turn on "Use graphics acceleration" in Chrome settings';
+  else if (!/NVIDIA|GeForce|RTX|Radeon RX|Arc/i.test(gpu) && /Intel|UHD|Iris|Vega|Graphics/i.test(gpu)) warn = '  ⚠ integrated GPU: close ALL Chrome windows, then run start.bat again';
+  $('hud').textContent = 'viewer v6 · GPU: ' + gpu + warn;
   let list = await loadManifest();
   $('empty').style.display = list.length ? 'none' : 'block';
   if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder', brand: 'Demo' }];
