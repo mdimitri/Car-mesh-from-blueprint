@@ -47,12 +47,13 @@ def write_glb(parts, path, extras=None, paint=None):
     def add(a, target, typ, mm=False):
         while len(buf) % 4: buf.append(0)
         views.append(dict(buffer=0, byteOffset=len(buf), byteLength=a.nbytes, target=target)); buf.extend(a.tobytes())
-        d = dict(bufferView=len(views) - 1, componentType=5126 if a.dtype == np.float32 else 5123, count=len(a), type=typ)
+        d = dict(bufferView=len(views) - 1, componentType=5126 if a.dtype == np.float32 else 5125 if a.dtype == np.uint32 else 5123, count=len(a), type=typ)
         if mm: d.update(min=a.min(0).tolist(), max=a.max(0).tolist())
         acc.append(d); return len(acc) - 1
     index = {p.name: i for i, p in enumerate(parts)}
     for p in parts:
         T, N, u = corners(p)
+        if getattr(p, "N", None) is not None: N = p.N                      # normals taken from the true surface
         prims = []
         for m in dict.fromkeys(p.mat):
             if m not in mid:
@@ -70,7 +71,7 @@ def write_glb(parts, path, extras=None, paint=None):
             row = np.round(np.c_[pos, nor, uv], 5).astype(np.float32)
             q, inv = np.unique(row, axis=0, return_inverse=True)
             prims.append(dict(attributes=dict(POSITION=add(q[:, :3].copy(), 34962, "VEC3", True), NORMAL=add(q[:, 3:6].copy(), 34962, "VEC3"),
-                              TEXCOORD_0=add(q[:, 6:].copy(), 34962, "VEC2")), indices=add(inv.reshape(-1).astype(np.uint16), 34963, "SCALAR"), material=mid[m]))
+                              TEXCOORD_0=add(q[:, 6:].copy(), 34962, "VEC2")), indices=add(inv.reshape(-1).astype(np.uint16 if len(q) < 65536 else np.uint32), 34963, "SCALAR"), material=mid[m]))
         meshes.append(dict(name=f"m{len(meshes)}", primitives=prims))        # neutral: loaders name sub-meshes after it
         base = parts[index[p.parent]].pivot if p.parent else (0, 0, 0)
         nodes.append(dict(name=p.name, mesh=len(meshes) - 1, translation=[round(float(x), 6) for x in _axes(np.subtract(p.pivot, base)) / 1000]))

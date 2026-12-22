@@ -747,33 +747,8 @@ def lamp_cluster(B, tag, depth=24.0, spots=()):
                             p = np.array([tri[i][0] - ((np.array([y, z]) - tri[i][1:]) @ fn[i][1:]) / fn[i][0], y, z]); v, f, ring = _dome(p - fn[i] * .42 * D, fn[i], .8 * r)
                             add(light, v, np.asarray(f), ["reflector" if z_ < 2 else lens for z_ in ring])
                     continue
-                # head lamp: reflector bowls in the shape of the glass, or round ones where the drawing shows circles
-                tri = np.array([V[list(t)].mean(0) for t in fg]); wt = np.array([area([i]) for i in g]); fn = np.array([np.cross(V[t[1]] - V[t[0]], V[t[2]] - V[t[0]]) for t in fg]); fn /= np.linalg.norm(fn, axis=1)[:, None] + 1e-9
-                sg = np.sign((fn * wt[:, None]).sum(0)[0]) or 1.; ahead = [i for i in range(len(fg)) if fn[i][0] * sg > .45] or list(range(len(fg)))
-                nn = (fn[ahead] * wt[ahead][:, None]).sum(0); nn[2] *= .3; nn /= np.linalg.norm(nn); ax = np.cross([0, 0, 1.], nn); ax /= np.linalg.norm(ax); up = np.cross(nn, ax)
-                flat = lambda p: (p @ ax, p @ up); T2 = {i: Polygon([flat(V[k]) for k in fg[i]]).buffer(0) for i in ahead}; T2 = {i: q for i, q in T2.items() if q.area > .5}
-                if not T2: continue
-                face = unary_union([q.buffer(.05) for q in T2.values()]); face = max(getattr(face, "geoms", [face]), key=lambda q: q.area); face = Polygon(face.exterior)
-                def at(q):
-                    i = min(T2, key=lambda i: T2[i].distance(Point(q))); p0 = V[fg[i][0]]; base_ = ax * q[0] + up * q[1]; return base_ + nn * (((p0 - base_) @ fn[i]) / (nn @ fn[i]))
-                light_ = light.replace("light_head", "light_turn_F").replace("light_tail", "light_turn_R"); mine = []
-                for y, z, r, kind in spots:
-                    i = min(T2, key=lambda i: np.hypot(tri[i][1] - y, tri[i][2] - z)); p = np.array([tri[i][0], y, z]); p[0] = tri[i][0] - ((p - tri[i])[1:] @ fn[i][1:]) / fn[i][0]; c2 = Point(flat(p))
-                    if face.distance(c2) < 1: mine.append((c2, r, kind))
-                rest = face.buffer(-.05 * w)
-                for c2, r, kind in mine:
-                    r = min(r, 1.4 * D + 45); v, f, ring = _dome(at((c2.x, c2.y)) - nn * .62 * D, nn, r)
-                    add(light_ if kind == "t" else light, v, np.asarray(f), [("indicator_lens" if kind == "t" else "headlight_lens") if z >= 5 or kind == "t" and z >= 2 else "reflector" for z in ring]); rest = rest.difference(c2.buffer(r * 1.12))
-                if any(kind != "t" for *_, kind in mine): continue
-                rest = max(getattr(rest, "geoms", [rest]), key=lambda q: q.area)
-                if rest.area < 100: continue
-                a0, _, a1, _ = rest.bounds; h = rest.area / (a1 - a0); pieces = [rest]
-                if a1 - a0 > 2.7 * h:
-                    m = .5 * (a0 + a1); g_ = .02 * (a1 - a0); pieces = [rest.intersection(Polygon([(l, -1e5), (r, -1e5), (r, 1e5), (l, 1e5)])) for l, r in ((a0 - 1, m - g_), (m + g_, a1 + 1))]
-                for q in pieces:
-                    q = max(getattr(q, "geoms", [q]), key=lambda k: k.area)
-                    if q.geom_type != "Polygon" or q.area < 60: continue
-                    v, f, ring = _bowl(q, at, nn, D); add(light, v, f, ["headlight_lens" if k >= 5 else "reflector" for k in ring])
+                # head lamp: one clear unit in the shape of the glass, set in from its edge; no bowls or cones
+                v, f = _slab(V, fg, N, lp, .5 * D, .3 * D, min(12.0, .3 * w)); add(light, v, f, [lens] * len(f))
     return {k: merge(*q) for k, q in out.items()}
 
 
