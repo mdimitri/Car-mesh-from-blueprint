@@ -253,6 +253,8 @@ class Vehicle:
             if np.isnan(xs_).any(): continue
             k = 0. if e in bp and bp[e][1][0] - 1 < zb_ and za < bp[e][1][1] + 1 else np.clip(np.polyfit(zs_, xs_, 1)[0], -.7, .7); c = (np.min if sg < 0 else np.max)(xs_ - k * zs_); o = 1. if not low else 2.2; a, b = sorted((c + sg * (.15 if not low else 1.2), c + sg * o)); P = np.array([[x + k * z, y, z] for x in (a, b) for y in (-2, hv) for z in (za, zb_)]); s.add("plate_" + e, M3.hull_points(P.astype(np.float32)), "plate", parent="body", kind="plate", end=e, crease=True)
         for n, M in pan.items(): s.add(n, M, "skin", parent=None)
+        if sp.get("soft"):                                              # folding top: a part of its own, so that its edge is a clean line
+            x0, x1, z = sp["soft"]; R = box3(x0, x1, -9, 400, -z, 999); s.add("soft_top", B ^ R, "skin", parent="body"); B -= box3(x0 - .25, x1 + .25, -9, 400, -z - .25, 999)
         s.add("body", s.bed(B), "body"); s.pan = pan
         mi = sp.get("mirror")
         if mi:

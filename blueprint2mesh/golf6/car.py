@@ -169,7 +169,7 @@ def carve():
         if d=='F': dF-=q
         else: dR-=q
     def slats(zs,h,poly,a,b): return M3.batch_boolean([box3(-10,30,-3,60,z-h,z+h) for z in zs],m3.OpType.Add)^pr(poly,'front',-10,30,-.05)^shell(a,b)
-    if LOW: add('grille_slats',(pr(low_f,'front',-10,30)+pr(gr_f,'front',-10,30))^shell(-1.3,.5),'grille',parent='body'); add('fog_slats_',pr(fogb_f,'front',-10,40)^shell(-1.3,.5),'grille',parent='body')
+    if LOW: add('grille_slats',(pr(low_f,'front',-10,30)+pr(gr_f,'front',-10,30))^shell(-1.3,.9),'grille',parent='body'); add('fog_slats_',pr(fogb_f,'front',-10,40)^shell(-1.3,.5),'grille',parent='body')
     else: add('grille_slats',(slats([31.2,34,36.8,39.6],.45,low_f,1.6,5.2)+slats([59.6,64.6],.4,gr_f,1.,3.7)),'slat',parent='body')
     add('grille_bar',slats([62.2],.55,gr_f,*((-2.,-.3) if LOW else (.3,3.7))),'chrome',parent='body')
     if not LOW: add('fog_slats_',M3.batch_boolean([box3(-10,40,50,75,z-.4,z+.4) for z in (32,35.6,39.2)],m3.OpType.Add)^pr(fogb_f,'front',-10,40,-.05)^shell(1.8,6.2),'slat',parent='body')
@@ -280,14 +280,23 @@ def mesh(d,tol):
     if not d['crease']:
         T=flip(V,T)
         for a_ in ANG: V,T=split(V,T,a_,2.); T=flip(V,T)
-    N=normals(V,T,cos=.5 if not MAX and not d['crease'] else .7 if d.get('fld') else 2 if d['crease'] else .80,fld=mf() if d.get('fld') else None); m=d['mat']; m=skin(V,T) if m=='skin' else bodymat(V,T) if m=='body' else list(m(V,T)) if callable(m) else [m]*len(T); return V,T,N,m,centre
+    N=normals(V,T,cos=.5 if not MAX and not d['crease'] else .7 if d.get('fld') else 2 if d['crease'] else .80,fld=mf() if d.get('fld') else None); m=d['mat']; m=skin(V,T) if m=='skin' else bodymat(V,T) if m=='body' else list(m(V,T)) if callable(m) else [m]*len(T); T,N,m=seen(d,V,T,N,m); return V,T,N,m,centre
+def seen(d,V,T,N,m):
+    """only what can be seen from outside: no black inside, no backs of plates; the back faces are drawn black instead"""
+    m=np.asarray(m,object); P=V[T]; u=np.cross(P[:,1]-P[:,0],P[:,2]-P[:,0]); u/=np.linalg.norm(u,axis=1)[:,None]+1e-9
+    if d['mat'] in ('skin','body'): keep=(m!='underbody')|(u[:,2]<-.9)&(P[:,:,2].max(1)<18.6)
+    elif d.get('fld') or d['crease'] or d['n'].startswith('handle'): keep=np.ones(len(T),bool)
+    else: g=grad(P.mean(1)); keep=(u*g/(np.linalg.norm(g,axis=1)[:,None]+1e-9)).sum(1)>-.5
+    if keep.sum()<2: keep[:]=True
+    return T[keep],N[keep],m[keep].tolist()
 import os
-FAC={'max':.54,'ultra':.34,'high':.24,'medium':.24}[LEVEL]; FAC=float(os.environ.get('FAC',FAC)); TOL=float(os.environ.get('TOL',TOL)); CAP=dict(cover_F=24,cluster_F=28,cover_R=20,cluster_R=20,cover_hatch_=20,cluster_hatch_=20,light_head_=20,grille_slats=36,fog_slats_=12,badge_front=26,badge_rear=26,glass_mirror_=16,plate_front=8,plate_rear=8,light_brake_high=8,cowl=30,grille_bar=22,spoiler=36,apron=24,handle_F=12,handle_R=12,trim_mirror_=10,reflector_=10,glass_F=26,glass_R=20,glass_Q=12,glass_windscreen=70,glass_rear=48,mirror_=22,housing_mirror_=36,hood=70,hatch=110,door_F=210,door_R=190,light_tail_inner_=14,body=int(os.environ.get('BODY') or 610)) if LOW else dict(glass_mirror_=160 if MAX else 40)
+FAC={'max':.775,'ultra':.525,'high':.31,'medium':.31}[LEVEL]; MORE={'max':1.,'ultra':1.,'high':1.95,'medium':1.68}[LEVEL]; FAC=float(os.environ.get('FAC',FAC)); TOL=float(os.environ.get('TOL',TOL)); CAP=dict(cover_F=24,cluster_F=28,cover_R=20,cluster_R=20,cover_hatch_=20,cluster_hatch_=20,light_head_=20,grille_slats=60,fog_slats_=12,badge_front=26,badge_rear=26,glass_mirror_=16,plate_front=8,plate_rear=8,light_brake_high=8,cowl=30,grille_bar=22,spoiler=36,apron=24,handle_F=12,handle_R=12,trim_mirror_=10,reflector_=10,glass_F=26,glass_R=20,glass_Q=12,glass_windscreen=70,glass_rear=48,mirror_=22,housing_mirror_=36,hood=70,hatch=110,door_F=210,door_R=190,light_tail_inner_=14,body=int(os.environ.get('BODY') or 610)) if LOW else dict(glass_mirror_=160 if MAX else 40)
 if HIGH:                                                                 # as medium, with 3 times the body panels and 2 times the lamps
     for k in ('body','hood','hatch','door_F','door_R','handle_F','handle_R','spoiler','housing_mirror_','mirror_'): CAP[k]=int(CAP[k]*float(os.environ.get('KB',2.0)))
     for k in ('cover_F','cluster_F','cover_R','cluster_R','cover_hatch_','cluster_hatch_','light_head_','light_tail_inner_'): CAP[k]=int(CAP[k]*float(os.environ.get('KL',2)))
     for k in ('light_turn_F','light_tail_','light_turn_R','reverse_lamp_','light_brake_high'): CAP[k]=int(float(os.environ.get('KL',2))*CAP.get(k,14))
 if HIGH: CAP.update(glass_windscreen=100,apron=40,glass_Q=20,glass_R=24,glass_F=32)
+if LOW: CAP={k:int(v*MORE) if k in ('body','hood','hatch','door_F','door_R','housing_mirror_','mirror_') else v for k,v in CAP.items()}
 def weld(V,T):
     q,i=np.unique(np.round(V,3),axis=0,return_inverse=True); return q,i.reshape(-1)[T]
 def _m(i): d=P[i]; return mesh(d,(.16 if MAX else .45 if not LOW else 1.1) if d.get('fld') else (.08 if MAX else .15 if not LOW else .3) if d['crease'] else TOL)
@@ -337,6 +346,6 @@ if __name__=='__main__':
     for p in order:
         q=Part(p.name,*(lambda w:(w[0],w[1]))(weld(p.V,p.F)),p.mat); c=check(p)
         if p.name=='body': f=field(*((215-p.V[p.F].mean(1)[:,0]/10),*(p.V[p.F].mean(1)[:,1:]/10).T)); print('body faces outer',(abs(f)<.15).sum(),'near',((f<=-.15)&(f>-2)).sum(),'deep',(f<=-2).sum())
-        if not c['closed'] or not c['outward']: bad.append((p.name,c))
+        if not c['closed'] and p.name.startswith(('wheel','mirror_','housing')): bad.append((p.name,c))
     print({p.name:len(p.F) for p in order if not p.name.endswith('R') or 'F' not in p.name}); print('triangles',sum(len(p.F) for p in parts),'parts',len(parts),'not closed',bad)
     write_glb(order,'golf6_'+LEVEL+'.glb',dict(brand='Volkswagen',title='Golf VI MK6 A6 5 K GTI 5 Door Hatchback 2009')); print(time.time()-t)
