@@ -162,6 +162,21 @@ function setSketch(on) {
   $('sketchBtn').classList.toggle('on', on);
   try { localStorage.setItem('sketch', on ? '1' : '0'); } catch (e) {}
 }
+function triBreakdown() {      // triangles in wheels, painted body panels, and everything else
+  const out = { wheels: 0, body: 0, other: 0 };
+  const count = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+  holder.traverse((m) => {
+    if (!m.isMesh) return;
+    const g = m.userData.orig || m.geometry;
+    const part = m.userData.partRef;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    const isBody = (mt) => /^(paint|paint2|body|carpaint)$/i.test(mt.name);
+    if (part && part.kind === 'wheel') { out.wheels += count(g); return; }
+    if (mats.length === 1) { out[isBody(mats[0]) ? 'body' : 'other'] += count(g); return; }
+    for (const grp of g.groups) { const mt = mats[grp.materialIndex]; out[mt && isBody(mt) ? 'body' : 'other'] += grp.count / 3; }
+  });
+  return out;
+}
 function showCard(entry, box) {
   const size = box.getSize(new THREE.Vector3());
   let model = entry.name || '', year = '';
@@ -178,7 +193,9 @@ function showCard(entry, box) {
   const zs = wf.map((p) => p.node.getWorldPosition(new THREE.Vector3()).z);
   const wb = zs.length >= 2 ? Math.max(...zs) - Math.min(...zs) : 0;
   const m = (v) => v.toFixed(2) + ' m';
-  const stats = [['Triangles', Math.round(state.tris).toLocaleString()], ['Length', m(size.z)], ['Width', m(size.x)], ['Height', m(size.y)]];
+  const bd = triBreakdown();
+  const n = (v) => Math.round(v).toLocaleString();
+  const stats = [['Triangles', Math.round(state.tris).toLocaleString()], ['Wheels', n(bd.wheels)], ['Body panels', n(bd.body)], ['Other', n(bd.other)], ['Length', m(size.z)], ['Width', m(size.x)], ['Height', m(size.y)]];
   if (wb > 0.5) stats.push(['Wheelbase', m(wb)]);
   $('cStats').innerHTML = stats.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
 }
@@ -574,7 +591,7 @@ async function main() {
   let warn = '';
   if (/SwiftShader|Basic Render|llvmpipe|Software/i.test(gpu)) warn = '  ⚠ SOFTWARE rendering: turn on "Use graphics acceleration" in Chrome settings';
   else if (!/NVIDIA|GeForce|RTX|Radeon RX|Arc/i.test(gpu) && /Intel|UHD|Iris|Vega|Graphics/i.test(gpu)) warn = '  ⚠ integrated GPU: close ALL Chrome windows, then run start.bat again';
-  $('hud').textContent = 'viewer v6 · GPU: ' + gpu + warn;
+  $('hud').textContent = 'viewer v7 · GPU: ' + gpu + warn;
   let list = await loadManifest();
   $('empty').style.display = list.length ? 'none' : 'block';
   if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder', brand: 'Demo' }];
