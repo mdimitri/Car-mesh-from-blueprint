@@ -407,14 +407,14 @@ def build_spec(t: dict, g) -> dict:
             spec["rub_strips"].append(dict(front=[[xa, -a - h / 2], [xa, -a + h / 2]], rear=[[xb, -b - h / 2], [xb, -b + h / 2]], mat=q[3] if len(q) > 3 else "trim", out=1.2))
     if doors:
         hz = t.get("hd", belt - 11); hs = []
-        for i, (n, c) in enumerate(doors[:2]):
+        for i, (n, c) in enumerate(doors[:2] if hz != [] else []):      # an empty list: the handles are traced as bands
             if isinstance(hz, list): x, z = hz[i] if i < len(hz) else (pair(d[i + 1])[0] - 12, hz[-1][1])
             else: x, z = pair(d[i + 1])[0] - 12, hz
             hs.append(dict(x=[x - 8, x + 8], y=[-z - 1.8, -z + 1.8], mat=t.get("hm", "trim")))
         spec["handles"] = hs
     gx = min(x for x, _ in t["g"][0]) if t.get("g") else E[1][0] + 10
     mi = t.get("mi", [gx + 9, belt + 9]); mv = t.get("mv", [W + 3, W + 20]); mh = t.get("mh", 6.5)
-    if mi: spec["mirror"] = dict(base=[mi[0], -t.get("mz", belt + .5)], arm_v=0, housing_v=mv, housing_y=[-mi[1] - mh, -mi[1] + mh], x=[mi[0] - 5, mi[0] + 6], mat=t.get("mm", "paint"), round=t.get("mo", .55))
+    if mi: spec["mirror"] = dict(base=[mi[0], -t.get("mz", belt + .5)], arm_v=0, housing_v=mv, housing_y=[-mi[1] - mh, -mi[1] + mh], x=[mi[0] - 5, mi[0] + 6], mat=t.get("mm", "paint"), round=t.get("mo", .55), arm=t.get("ma"))
     if t.get("rl"):
         q = t["rl"]; x0, x_1 = (q if isinstance(q, list) else (C[2] + 24, min(C[3] - 8, E[3][0] - 6))); n = np.linspace(x0, x_1, 6)
         i0, i1 = (next(i for i, k in enumerate(o) if k.get("n") == n) for n in ("cowl", "tail_top")); ez = lambda x: float(np.interp(x, [k["e"][0] for k in o[i0:i1 + 1]], [-k["e"][1] for k in o[i0:i1 + 1]])); v = lambda x: half(x, ez(x)) - 5
@@ -433,7 +433,7 @@ def build_spec(t: dict, g) -> dict:
         out.append(q["p"][-1]); r = q.get("r", .8)
         return dict(name=q["n"], r=r * 10, mat=q.get("m", "chrome"), both=q.get("both", 1),
                     path=[[float(np.interp(z, zs, line)) + sg * (bw * min(abs(v) / half(L / 2, z), 1) ** t.get("bp", 3) - q.get("o", .3 * r)), v, -z] for v, z in out])
-    spec["tubes"] = [dict(name=q["n"], r=q["r"] * 10, mat=q.get("m", "trim"), both=q.get("both", 1), seg=q.get("seg", 6), path=[[x, v, -z] for x, v, z in q["p"]]) for q in t.get("tu", [])] + [skin_line(q, nose, bf, 1) for q in t.get("FL", [])] + [skin_line(q, tail, br, -1) for q in t.get("RL", [])]
+    spec["tubes"] = [dict(name=q["n"], r=q["r"] * 10, mat=q.get("m", "trim"), both=q.get("both", 1), seg=q.get("seg", 6), dome=q.get("e", 0), path=[[x, v, -z] for x, v, z in q["p"]]) for q in t.get("tu", [])] + [skin_line(q, nose, bf, 1) for q in t.get("FL", [])] + [skin_line(q, tail, br, -1) for q in t.get("RL", [])]
     spec["boxes"] = [dict(name=q["n"], mat=q.get("m", "paint"), taper=q.get("t", 1), box=[*q["b"][:4], -q["b"][5], -q["b"][4]]) for q in t.get("bx", [])]
     spec["kit"] = t.get("K", [])
     if cab:

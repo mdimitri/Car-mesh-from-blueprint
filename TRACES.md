@@ -44,6 +44,12 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `tt` | second paint colour inside these outlines, view `v` and polygon `p` |
 | `ap`, `wp`, `wx`, `bl`, `rc` | arch outline that is not round (by number); windscreen post half width; windscreen widths exactly as traced; indicators in the front bumper `[v0, v1, z0, z1]`; inner upper cell of the tail lamp `[v, z]` |
 | `cp`, `er`, `lim`, `lamr`, `lame`, `crn`, `rsl`, `bw`, `wh_w` | roof crown exponent; side edge straight between its points; how far the drawn centre line may leave the traced one; stiffness of centre and edge line; rounding of its bends; rear window frame width; how far a chrome bumper reaches round; white wall radius |
+| `fr`, `fm` | window frames: width and height of the raised bead in cm (2.4, .85), material |
+| `pp`, `cpf` | half plan outline traced from the top view; softer roof crown at the front `[exponent, from x, to x]` |
+| `gc` | window round the rear corner: outline in the side view, outline in the rear view |
+| `do` | door outlines as traced, by name; `hd` = `[]` leaves the standard handles out |
+| `ma`, `wh_s` | mirror on a rod, points of the rod; slots in the hub cap `[count, inner, outer radius as share of the rim, half angle]` |
+| `gr` with `{t:[x0,x1,v0,v1]}`, `bd` with `whole`, `tu` with `e` | roof window drawn from above; gutter in one piece over the doors; tube with rounded ends |
 
 ## Trucks
 `cab` = x where the cab ends: the shell stops there and the rest is put together from the blocks in `K`. Extra axles come from `wh`; `dual` marks twin tyres, `tv` is the

@@ -90,7 +90,9 @@ class Surface:
 
     def _plan(s):
         """outline from above; the ends come from the top view when there is one"""
-        t, m, L, W = s.t, s.m, s.L, s.W; xs = m["xs"].astype(float); p = m["plan"].astype(float).copy(); pm = p.max()
+        t, m, L, W = s.t, s.m, s.L, s.W
+        if t.get('pp'): q = fair(np.array(t['pp'], float), 12., 50., 6); q[:, 1] = np.maximum(q[:, 1], 0); return big(Polygon(np.vstack([q, q[::-1] * [1, -1]])).buffer(0))      # plan outline as traced
+        xs = m["xs"].astype(float); p = m["plan"].astype(float).copy(); pm = p.max()
         O = s.spec["outline"]; i = s.names; f = (O[i["nose_bottom"]:i["hood_front"]]); r = O[i["tail_top"] + 1:]
         bf = float(np.median([d["e"][0] - d["c"][0] for d in f])) if f else 12.; br = float(np.median([d["c"][0] - d["e"][0] for d in r])) if r else 10.; ends = {}
         if "top" in s.st and not t.get("p") and not s.cab:
@@ -113,7 +115,7 @@ class Surface:
     def half(s, x, z): return s.pw(x) - s.sz(z - s.shift(x) * step(z, .45 * s.belt, .8 * s.belt))
 
     def f(s, x, y, z):
-        y = np.abs(y); zz = z - s.shift(x) * step(z, .45 * s.belt, .8 * s.belt); sd = s.sz(zz); hw = np.maximum(s.pw(x) - sd, 12.); u = np.clip(y / hw, 0, 1.12) ** s.pow
+        y = np.abs(y); zz = z - s.shift(x) * step(z, .45 * s.belt, .8 * s.belt); sd = s.sz(zz); hw = np.maximum(s.pw(x) - sd, 12.); u = np.clip(y / hw, 0, 1.12) ** (s.pow if not s.t.get('cpf') else s.t['cpf'][0] + (s.pow - s.t['cpf'][0]) * step(x, *s.t['cpf'][1:]))
         a = s.dc(x, z); prof = a + (s.de(x, z) - a) * u
         if s.open:                                                      # a bare windscreen frame is too thin to blend two outlines: the centre outline is moved to the edge instead
             (x0, z0), (x1, z1) = s.open; q = np.clip((z - z0) / (z1 - z0), 0, 1); m = u; hi = s.dc(x - (x0 + (x1 - x0) * q) * m, z + s.odz * m); w = step(z, z0 - 4, z0 + 8); prof = prof * (1 - w) + hi * w

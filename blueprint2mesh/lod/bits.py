@@ -38,6 +38,10 @@ def mirror(q, skin):
     g = mc(np.maximum(dd + 1.6, np.maximum(x1 - 1.3 - xs, xs - x1 - 2)), X, Y, Z, h); gl = mc(np.maximum(dd + 1.7, np.maximum(x1 - 1.7 - xs, xs - x1 + .7)), X, Y, Z, h)
     bx, bz = q["base"][0], -q["base"][1]; bz = min(bz + 1, z0 + 4); yb = skin(bx, bz) - 2.5; a = np.array([bx, yb, bz]); b = np.array([xm + 1, y0 + 3, z0 + .28 * (z1 - z0)]); L = np.array([min(4.5, d * .4), 0, 1.7])
     c = [a + L * [i, 0, j] * [1.3, 0, 1.2] for i in (-1, 1) for j in (-1, 1)] + [b + L * [i, 0, j] for i in (-1, 1) for j in (-1, 1)]; arm = M3.hull_points(np.array(c, np.float32)); zc = z0 + .22 * (z1 - z0)
+    if q.get("arm"):                                                    # a round housing on a slim rod, as traced
+        A = np.array(q["arm"], float); arm = M3()
+        for a, b in zip(A, A[1:]): arm += M3.hull_points(np.array([k + .75 * np.array([np.cos(w) * np.cos(v), np.sin(w) * np.cos(v), np.sin(v)]) for k in (a, b) for w in np.arange(6) * np.pi / 3 for v in (-.6, .6)], np.float32))
+        return [("mirror_", arm - B, "chrome", dict(parent="door_F")), ("housing_mirror_", B - g, q["mat"], dict(parent="mirror_", fld=fld)), ("glass_mirror_", gl, "mirror", dict(parent="mirror_"))]
     lo = (B - g).trim_by_plane((0, 0, -1), -zc); hi = (B - g).trim_by_plane((0, 0, 1), zc)
     return [("mirror_", lo + arm, "trim", dict(parent="door_F", fld=fld)), ("housing_mirror_", hi, q["mat"] if q.get("mat") in ("trim", "chrome") else "paint", dict(parent="mirror_", fld=fld)), ("glass_mirror_", gl, "mirror", dict(parent="mirror_"))]
 
@@ -76,9 +80,11 @@ def openings(r, k):
     return o, k
 
 
-def wheel(R, r, w, k, seg, total=None, white=None):
+def wheel(R, r, w, k, seg, total=None, white=None, slots=None):
     """tyre radius R, rim radius r, width w, k spokes; V (cm, about the hub, outside = +y), T, N, materials"""
-    h = w / 2; o, n = openings(r, k); tr = [(r + .5, -h * .93), (r + 1.6, -h), (R - 2.8, -h * .98), (R - .8, -h * .86), (R, -h * .62), (R, h * .62), (R - .8, h * .86), (R - 2.8, h * .98), (r + 1.6, h), (r + .5, h * .93)]
+    h = w / 2; o, n = openings(r, k)
+    if slots: n, a, b, c = slots; c = np.radians(c) * np.linspace(-1, 1, 7); o = [(a * r * np.sin(q), a * r * np.cos(q)) for q in c] + [(b * r * np.sin(q), b * r * np.cos(q)) for q in c[::-1]]      # few long slots round the cap
+    tr = [(r + .5, -h * .93), (r + 1.6, -h), (R - 2.8, -h * .98), (R - .8, -h * .86), (R, -h * .62), (R, h * .62), (R - .8, h * .86), (R - 2.8, h * .98), (r + 1.6, h), (r + .5, h * .93)]
     if white: j = len(tr) - 2; tr = [*tr[:j], (white, h * .995), *tr[j:]]
     out = []
     if total == 0:
@@ -87,7 +93,7 @@ def wheel(R, r, w, k, seg, total=None, white=None):
         for i in range(seg):
             for j in range(m): p, q, s, u = i * m + j, i * m + (j + 1) % m, ((i + 1) % seg) * m + (j + 1) % m, ((i + 1) % seg) * m + j; F += [(p, q, s), (p, s, u)]
         out.append((V, np.array(F), ["tire"] * len(F))); ring = [(r * np.cos(t), r * np.sin(t)) for t in a]; H = []; pts = list(ring); sg = [(i, (i + 1) % seg) for i in range(seg)]; n_ = min(n, 12)
-        ho = [o[i] for i in ((0, 2, 3, 5, 6, 8) if k and k < 8 else (0, 3, 5, 8))] if k else [o[0], o[5], o[3], o[2]]
+        ho = [o[i] for i in ((0, 2, 3, 5, 6, 8) if k and k < 8 else (0, 3, 5, 8))] if k else ([o[0], o[-1], o[7], o[6]] if slots else [o[0], o[5], o[3], o[2]])
         for q in range(n):
             c, s = np.cos(q * 2 * np.pi / n), np.sin(q * 2 * np.pi / n); e = [(x * c * .985 - y * s * .985, x * s * .985 + y * c * .985) for x, y in ho]; H.append(Polygon(e)); b = len(pts); pts += e; sg += [(b + i, b + (i + 1) % len(e)) for i in range(len(e))]
         t = triangle.triangulate(dict(vertices=np.array(pts), segments=np.array(sg)), "pQ"); P = t["vertices"]; T = t["triangles"]; K = len(P); q = np.hypot(*P.T); y = h * .74 + .11 * h * (q / r) ** 2 if k else h * .62 + .25 * h * (q / r) ** 4 + .25 * h * (q < .5 * r)
