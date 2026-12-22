@@ -83,9 +83,11 @@ class H(http.server.SimpleHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if path == "/library.json":
             vehicles = []
-            for root, _, files in os.walk(LIB):
+            for root, dirs, files in os.walk(LIB):
+                if os.path.abspath(root) == LIB and "lod" in dirs: dirs.remove("lod")   # lod/<level>/ holds lower-detail copies
                 for f in sorted(files):
                     if f.lower().endswith((".glb", ".gltf")):
+                        if re.search(r"\.(ultra|high)\.(glb|gltf)$", f.lower()): continue   # detail levels are attached to the base car
                         rel = os.path.relpath(os.path.join(root, f), LIB).replace(os.sep, "/")
                         meta = {}
                         side = os.path.join(root, os.path.splitext(f)[0] + ".json")
@@ -96,8 +98,16 @@ class H(http.server.SimpleHTTPRequestHandler):
                         if "name" not in meta and ex.get("title"): meta["name"] = ex["title"]
                         if "brand" not in meta and ex.get("brand"): meta["brand"] = ex["brand"]
                         tris = ex.get("_tris")
+                        variants = {"max": {"url": "/lib/" + urllib.parse.quote(rel), "tris": tris}}
+                        stem_rel, ext = os.path.splitext(rel)
+                        for q in ("ultra", "high"):
+                            for cand in (stem_rel + "." + q + ext, "lod/" + q + "/" + rel):    # name.ultra.glb  or  lod/ultra/name.glb
+                                lp = os.path.join(LIB, cand)
+                                if os.path.isfile(lp):
+                                    variants[q] = {"url": "/lib/" + urllib.parse.quote(cand), "tris": glb_extras(lp).get("_tris")}
+                                    break
                         sk = find_sketch(os.path.splitext(f)[0])
-                        vehicles.append({"tris": tris, "sketch": ("/sketch/" + urllib.parse.quote(sk)) if sk else None, "id": rel, "file": rel, "url": "/lib/" + urllib.parse.quote(rel),
+                        vehicles.append({"tris": tris, "variants": variants, "sketch": ("/sketch/" + urllib.parse.quote(sk)) if sk else None, "id": rel, "file": rel, "url": "/lib/" + urllib.parse.quote(rel),
                                          "name": meta.get("name", pretty(os.path.splitext(f)[0])),
                                          "brand": meta.get("brand", brand_of(os.path.splitext(f)[0])),
                                          "sub": meta.get("sub", "")})

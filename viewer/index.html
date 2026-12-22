@@ -33,6 +33,7 @@
   #bar > * { pointer-events:auto; }
   button, .seg { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
   button:hover { border-color:var(--accent); }
+  button:disabled { cursor:not-allowed; }
   button.on { background:#1f2a40; border-color:var(--accent); }
   .seg { display:flex; padding:0; overflow:hidden; cursor:default; }
   .seg button { border:0; border-radius:0; background:transparent; }
@@ -96,6 +97,7 @@
       </optgroup>
     </select>
     <input type="color" id="paint2" value="#1fb58f" title="Second colour (chameleon)"></label>
+  <div class="seg" id="quality"><button data-q="max">MAX</button><button data-q="ultra">ULTRA</button><button data-q="high">HIGH</button></div>
   <div class="seg" id="smooth"><button data-s="flat">Flat</button><button data-s="auto" class="on">Auto</button><button data-s="smooth">Smooth</button></div>
   <label class="ctl" id="accentCtl" style="display:none">Accent <input type="color" id="accent" value="#ffffff"></label>
   <button id="sketchBtn">Sketch</button>
@@ -116,6 +118,6 @@
 <div id="hint">Drag: orbit · Right-drag: pan · Wheel: zoom · Click doors, hood, trunk, mirrors, wheels, lights</div>
 <div id="hud"></div>
 <div id="empty">No vehicles in the library yet — showing the built-in demo car.</div>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>

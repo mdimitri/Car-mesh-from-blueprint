@@ -100,7 +100,7 @@ const holder = new THREE.Group();
 scene.add(holder);
 
 const $ = (id) => document.getElementById(id);
-const state = { smooth: 'auto', parts: [], wireMode: 'solid', lights: false, hazard: false, steer: 0, current: null, tris: 0 };
+const state = { quality: (() => { try { return localStorage.getItem('quality') || 'max'; } catch (e) { return 'max'; } })(), smooth: 'auto', parts: [], wireMode: 'solid', lights: false, hazard: false, steer: 0, current: null, tris: 0 };
 
 /* ---------- loading ---------- */
 async function loadManifest() {
@@ -119,7 +119,41 @@ function clearModel() {
   state.parts = [];
 }
 
-async function showVehicle(entry) {
+const QUALITIES = ['max', 'ultra', 'high'];
+function variantFor(entry, want = state.quality) {   // wanted level, else the nearest one this car has
+  const v = entry.variants || {};
+  const i = QUALITIES.indexOf(want);
+  const order = [i, ...[1, 2].flatMap((d) => [i + d, i - d])].filter((k) => k >= 0 && k < 3).map((k) => QUALITIES[k]);
+  const q = order.find((k) => v[k]) || 'max';
+  return { q, url: v[q]?.url || entry.url, tris: v[q]?.tris ?? entry.tris };
+}
+function updateQualityUI(entry) {
+  const v = variantFor(entry);
+  document.querySelectorAll('#quality button').forEach((b) => {
+    const has = !!(entry.variants && entry.variants[b.dataset.q]) || (b.dataset.q === 'max' && !entry.variants);
+    b.disabled = !has; b.style.opacity = has ? '' : '0.35';
+    b.classList.toggle('on', b.dataset.q === v.q);
+    const t = entry.variants?.[b.dataset.q]?.tris; b.title = t ? t.toLocaleString() + ' triangles' : 'not available for this car';
+  });
+}
+function snapshotParts() {
+  const snap = new Map();
+  for (const p of state.parts) snap.set(p.node.name, { target: p.target, rolling: p.rolling, on: p.on, spin: p.spin });
+  return snap;
+}
+function restoreParts(snap) {
+  for (const p of state.parts) {
+    const s = snap.get(p.node.name); if (!s) continue;
+    if (p.kind === 'hinge') { p.target = s.target; p.t = s.target; }
+    if (p.kind === 'wheel') { p.rolling = s.rolling; p.spin = s.spin || 0; }
+    if (p.kind === 'light') p.on = s.on;
+  }
+}
+
+async function showVehicle(entry, keep = false) {
+  const snap = keep ? snapshotParts() : null;
+  const vsel = entry && !entry.demo ? variantFor(entry) : null;
+  if (vsel) entry = { ...entry, url: vsel.url, tris: vsel.tris, quality: vsel.q, variants: entry.variants };
   clearModel();
   state.current = entry;
   let root;
@@ -138,16 +172,21 @@ async function showVehicle(entry) {
   root.position.z -= (box.min.z + box.max.z) / 2;
   root.updateMatrixWorld(true);
   prepare(root);
+  if (snap) restoreParts(snap);
+  const keepCam = keep ? { p: camera.position.clone(), t: controls.target.clone() } : null;
   frame(new THREE.Box3().setFromObject(root));
-  setupPaint();
+  if (keepCam) { camera.position.copy(keepCam.p); controls.target.copy(keepCam.t); controls.update(); }
+  setupPaint(keep);
   applyNormals();
   applyShading();
   applyFinish();
   showSketch(entry);
   showCard(entry, new THREE.Box3().setFromObject(root));
-  const known = (state.list || []).filter((v) => v.tris);
-  const avg = known.length ? Math.round(known.reduce((t, v) => t + v.tris, 0) / known.length) : 0;
-  $('info').textContent = `${entry.brand ? entry.brand + ' — ' : ''}${entry.name}\n${Math.round(state.tris).toLocaleString()} triangles` +
+  updateQualityUI(entry);
+  const tl = (state.list || []).map((v) => (v.variants ? variantFor(v).tris : v.tris)).filter(Boolean);
+  const known = tl;
+  const avg = known.length ? Math.round(known.reduce((t, v) => t + v, 0) / known.length) : 0;
+  $('info').textContent = `${entry.brand ? entry.brand + ' — ' : ''}${entry.name}${entry.quality ? ' [' + entry.quality.toUpperCase() + ']' : ''}\n${Math.round(state.tris).toLocaleString()} triangles` +
     (avg ? `\nLibrary: ${known.length} cars, average ${avg.toLocaleString()} triangles` : '') + `\n${state.parts.length} animated parts`;
   document.querySelectorAll('.veh').forEach((e) => e.classList.toggle('sel', e.dataset.id === entry.id));
 }
@@ -364,7 +403,7 @@ paintMat.onBeforeCompile = (sh) => {
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, uColB, smoothstep(0.08, 0.8, fr)), uCham);`);
 };
 const paint2Mat = new THREE.MeshPhysicalMaterial({ name: 'paint2', color: 0xffffff });
-function setupPaint() {          // swap body materials for the shared, switchable paint materials
+function setupPaint(keep = false) {          // swap body materials for the shared, switchable paint materials
   let authored = null, authored2 = null;
   const swap = (x) => {
     if (PAINT_RE.test(x.name)) { authored ||= x.color.clone(); return paintMat; }
@@ -375,6 +414,7 @@ function setupPaint() {          // swap body materials for the shared, switchab
     if (!m.isMesh) return;
     m.material = Array.isArray(m.material) ? m.material.map(swap) : swap(m.material);
   });
+  if (keep) { $('accentCtl').style.display = authored2 ? '' : 'none'; return; }   // switching detail level: keep chosen colour
   // start from the colours the model was built with
   if (authored) $('paint').value = '#' + authored.getHexString(THREE.SRGBColorSpace);
   if (authored2) $('accent').value = '#' + authored2.getHexString(THREE.SRGBColorSpace);
@@ -514,6 +554,12 @@ $('sketchBtn').onclick = () => setSketch($('sketch').style.display !== 'block');
 $('sketch').onclick = () => $('sketch').classList.toggle('big');
 let sketchPref = '1'; try { sketchPref = localStorage.getItem('sketch') ?? '1'; } catch (e) {}
 setSketch(sketchPref === '1');
+$('quality').addEventListener('click', (e) => {
+  const q = e.target.dataset.q; if (!q || e.target.disabled) return;
+  state.quality = q; try { localStorage.setItem('quality', q); } catch (err) {}
+  const cur = (state.list || []).find((v) => v.id === state.current?.id);
+  if (cur) showVehicle(cur, true);
+});
 $('lightBtn').onclick = (e) => {
   const on = $('lightPanel').style.display !== 'block';
   $('lightPanel').style.display = on ? 'block' : 'none';
@@ -591,7 +637,7 @@ async function main() {
   let warn = '';
   if (/SwiftShader|Basic Render|llvmpipe|Software/i.test(gpu)) warn = '  ⚠ SOFTWARE rendering: turn on "Use graphics acceleration" in Chrome settings';
   else if (!/NVIDIA|GeForce|RTX|Radeon RX|Arc/i.test(gpu) && /Intel|UHD|Iris|Vega|Graphics/i.test(gpu)) warn = '  ⚠ integrated GPU: close ALL Chrome windows, then run start.bat again';
-  $('hud').textContent = 'viewer v7 · GPU: ' + gpu + warn;
+  $('hud').textContent = 'viewer v8 · GPU: ' + gpu + warn;
   let list = await loadManifest();
   $('empty').style.display = list.length ? 'none' : 'block';
   if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder', brand: 'Demo' }];
