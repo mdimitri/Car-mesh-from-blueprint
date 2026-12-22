@@ -106,7 +106,8 @@ def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None, hub=No
         if total: tr = [tr[0], (R - 2.6, -h * .99), (R, -h * .66), (R, h * .66), (R - 2.6, h * .99), *([(white, h * .995)] if white else []), tr[-1]]
         S = min(seg, 24) if total else seg; fa = [(0, .37 * h), (r - .5, .39 * h), (r - .5, .86 * h), (r - 1.4, .88 * h), (r * .8, .84 * h), (r * .37, .68 * h), (r * .24, .64 * h), (r * .17, .66 * h), (r * .16, .71 * h), (0, .73 * h)] if k else [(0, .25 * h), (r - .5, .3 * h), (r - .5, .86 * h), (r - 1.2, .86 * h), (r * .9, .62 * h), (r * .7, .5 * h), (r * .55, .62 * h), (r * .5, .8 * h), (r * .3, .9 * h), (0, .93 * h)]
         hole = round_off(o, 1, 80).simplify(.02 if not total else .35); face = rev(fa, S)
-        for i in range(n): face -= ex(hole, 0, 2 * h).rotate((0, 360 / n * i, 0))
+        flat = total and slots and n > 14                               # too many narrow slots to cut at this level: laid on as flat dark pieces
+        for i in range(0 if flat else n): face -= ex(hole, 0, 2 * h).rotate((0, 360 / n * i, 0))
         if not total and k:
             for i in range(5): a = np.pi / 5 * (2 * i + 1); face -= ex(Point(.255 * r * np.sin(a), .255 * r * np.cos(a)).buffer(.7, quad_segs=2), .55 * h, 2 * h)
         ps = [(rev(tr, S), "tire"), (rev([(r - .8, -h * .91), (r + .55, -h * .92), (r + .55, h * .94), (r, h * .97), (r - .8, h * .88)], S), "rim"), (face, "rim"), (rev([(0, .13 * h), (r * .74, .13 * h), (r * .74, .28 * h), (0, .28 * h)], max(8, S * 3 // 4)), "rim_dark"), (rev([(0, -.8 * h), (r - .7, -.8 * h), (r - .7, -.27 * h), (0, -.27 * h)], S), "underbody")]
@@ -122,6 +123,11 @@ def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None, hub=No
             a = M.simplify(.05 if not total or mat == "tire" else .12).to_mesh(); V, T = a.vert_properties[:, :3].astype(float), a.tri_verts.astype(int)
             if total: V, T = (V, T) if mat == "tire" else reduce(V, T, max(16, int(s * total)), False) if s else (V, T)
             out.append((V, T, [mat] * len(T)))
+        if flat:
+            y_ = lambda q: float(np.interp(q, [k[0] for k in fa[2:]][::-1], [k[1] for k in fa[2:]][::-1])) + .2; V, T = [], []
+            for i in range(n):
+                c, s = np.cos(2 * np.pi * i / n), np.sin(2 * np.pi * i / n); b = len(V); V += [(x * c - z * s, y_(np.hypot(x, z)), x * s + z * c) for x, z in (o[0], o[6], o[7], o[13])]; T += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
+            out.append((np.array(V), np.array(T), ["rim_dark"] * len(T)))
     R_, off = [], 0
     for V, T, M in out:
         v = np.einsum("ij,ij->i", V[T[:, 0]], np.cross(V[T[:, 1]], V[T[:, 2]])).sum(); T = T if v > 0 else T[:, ::-1]; R_.append((V, T + off, normals(V, T, crease=.86 if total != 0 else .8), M)); off += len(V)
