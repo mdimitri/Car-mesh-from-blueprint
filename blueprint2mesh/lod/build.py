@@ -3,7 +3,7 @@
 python -m blueprint2mesh.lod.build traces.json <drawings folder> <output folder> name [name ...] [max ultra high medium]"""
 from __future__ import annotations
 import re, sys, time
-import numpy as np, manifold3d as m3, shapely
+import numpy as np, manifold3d as m3, shapely, shapely.affinity
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
@@ -84,17 +84,23 @@ class Vehicle:
             if side is not None: p, side = s.corner(p, side, fr)
             out.append(dict(p=p, s=side, end=end, mat=q["mat"], tag=tag, cells=q.get("cells", []) + ([dict(where="between", at=t["rb"], mat="reverse_lens", tag="light_tail")] if first and tag == "light_tail" and t.get("rb") else []), spots=q.get("spots", []), round=q.get("shape") == "round"))
         return out
+    def reach_in(s, p, q, fr):
+        """moves the side outline of a lamp further round the body where the corner is rounder than drawn and would leave only part of the end outline"""
+        z0, z1 = max(p.bounds[1], q.bounds[1]), min(p.bounds[3], q.bounds[3]); need = []; sg = 1 if fr else -1; far = 70 if fr else s.xe - 70
+        for z in np.linspace(z0, z1, 7)[1:-1]:
+            a, b = (k.intersection(LineString([(-99, z), (999, z)])).bounds for k in (p, q))
+            if len(a) < 4 or len(b) < 4: continue
+            v = a[0] + .85 * (min(a[2], s.half(far, z)) - a[0]); d = 0.; e = b[2] if fr else b[0]
+            while d < 14 and s.half(e + sg * d, z) < v: d += .5
+            need.append(d)
+        d = float(np.percentile(need, 70)) if need else 0.
+        return shapely.affinity.translate(q, sg * d) if d > 1 else q
     def corner(s, p, q, fr):
-        """opens both outlines at the corner of the body, so that together they give one lamp running round it"""
-        W, L = s.S.W, s.xe; a, z0, b, z1 = p.bounds
-        if leaning(p) or leaning(q):                                    # tall lamp in the pillar: every height keeps its own inner edge
-            out = lambda g, d: unary_union([g, *[poly_([u, v, (v[0] + d, v[1]), (u[0] + d, u[1])]) for u, v in zip(g.exterior.coords[:-1], g.exterior.coords[1:]) if abs(u[1] - v[1]) > .05]])
-            return big(out(big(p), 30)), big(out(big(q), -30 if fr else 30))
-        vc = max(b - 5, a + .5 * (b - a)); c = p.intersection(LineString([(vc, -9), (vc, 999)])).bounds
-        if len(c) == 4: p = unary_union([p.intersection(box(-9, -9, vc + .01, 999)), poly_([(vc, c[1]), (W + 30, c[1] - .25 * (W + 30 - vc)), (W + 30, c[3] + .25 * (W + 30 - vc)), (vc, c[3])])])
-        x0, _, x1, _ = q.bounds; e = min(4., .3 * (x1 - x0)); xc = x0 + e if fr else x1 - e; c = q.intersection(LineString([(xc, -9), (xc, 999)])).bounds; far = -30 if fr else L + 30
-        if len(c) == 4: q = unary_union([q.intersection(box(xc - .01, -9, 9999, 999) if fr else box(-99, -9, xc + .01, 999)), poly_([(xc, c[1]), (far, c[1] - .25 * abs(far - xc)), (far, c[3] + .25 * abs(far - xc)), (xc, c[3])])])
-        return big(p), big(q)
+        """opens both outlines at the corner of the body, so that together they give one lamp running round it: the end view keeps its inner edge, the side view its far edge"""
+        a, b = p.bounds, q.bounds; k = (a[3] - a[1]) / max(b[3] - b[1], .1)
+        if .6 < k < 1.7: q = shapely.affinity.translate(shapely.affinity.scale(q, 1, k), 0, (a[1] + a[3] - b[1] - b[3]) / 2)     # a lamp has the same height in both views
+        out = lambda g, d: unary_union([g, *[poly_([u, v, (v[0] + d, v[1]), (u[0] + d, u[1])]) for u, v in zip(g.exterior.coords[:-1], g.exterior.coords[1:]) if abs(u[1] - v[1]) > .05]])
+        return big(out(big(p), 30)), big(out(big(s.reach_in(p, q, fr)), -30 if fr else 30))
     def lamp_cut(s, q, g=0.):
         fr = q["end"] == "front"; L = s.xe; reach = 75 if fr else 70; p = round_off(list(q["p"].exterior.coords)[:-1], 0 if q["round"] else 1) if not q.get("rd") else q["p"]
         c = s.pr(p, "front", -20 if fr else L - reach, reach if fr else L + 20, g)
@@ -177,7 +183,7 @@ class Vehicle:
             if zl > lamp_top - 2 and not sd: lo = up = max(min(wtop(zz), s.half(at["tail_top"]["e"][0] - 6, zz) - 4), 20)      # the lid ends above the lamps
             rp = [(-4, zl), (lo, zl), (max(lo, up) if up >= lo else lo, zl + 3), (up, zz), (up, lamp_top - .5)] + [(max(wtop(z), 20), z) for z in np.linspace(lamp_top + .5, H + 5, 12)] + [(-4, H + 5)]; rp = poly_(rp).simplify(.2)
             for q in s.LP:
-                if q["end"] == "rear" and q["tag"] == "light_tail" and leaning(q["p"]): rp = big(rp.difference(unary_union([q["p"].buffer(.8), box(q["p"].bounds[2] - 1, q["p"].bounds[1], W + 30, q["p"].bounds[3])])))
+                if q["end"] == "rear" and q["tag"] == "light_tail" and (leaning(q["p"]) or q["s"] is not None and leaning(q["s"])): rp = big(rp.difference(unary_union([q["p"].buffer(.8), box(q["p"].bounds[2] - 1, q["p"].bounds[1], W + 30, q["p"].bounds[3])])))
             rp = round_off(rp.exterior.coords[:-1], 1, 60)
             c0, e0 = at[n]["c"][0], at[n]["e"][0]; c0 = hat.get("x0", c0); dx = 1.5 if n == "roof_rear" else 3.; tp = curve(c0, e0, s.half(e0, -at[n]["e"][1]), dx); tp = poly_([*tp, (L + 40, tp[-1][1]), (L + 40, -4), (tp[0][0], -4)])
             zc = -at[n]["e"][1]; ztop = 999 if n == "roof_rear" else 999
@@ -283,7 +289,7 @@ class Vehicle:
         if body:
             if s.max: m[~O & (f > -.7) & (C[:, 2] > s.S.floor + 1.5) & (n[:, 2] > -.5)] = "paint"
             for e, p in s.dark: k = ~O & ((C[:, 0] < 60) if e == "front" else (C[:, 0] > s.xe - 60)); k[k] = shapely.contains_xy(p, C[k][:, 1], C[k][:, 2]); m[k] = "grille"
-            if s.spec.get("bed") and hasattr(s, "bedbox"): a, b, h, z = s.bedbox; m[(C[:, 0] > a - .5) & (C[:, 0] < b + .5) & (C[:, 1] < h + .5) & (C[:, 2] > z - .5) & (np.abs(n[:, 2]) < .3) | (np.abs(C[:, 2] - z) < .3) & (C[:, 0] > a) & (C[:, 0] < b)] = "trim"
+            if s.spec.get("bed") and hasattr(s, "bedbox"): a, b, h, z = s.bedbox; m[(C[:, 0] > a - .5) & (C[:, 0] < b + .5) & (C[:, 1] < h + .5) & (C[:, 2] > z - .5) & (np.abs(n[:, 2]) < .3) | (np.abs(C[:, 2] - z) < .3) & (C[:, 1] < h + .5) & (C[:, 0] > a) & (C[:, 0] < b)] = "trim"
         return m.tolist()
 
     # ------------------------------------------------ triangles

@@ -28,7 +28,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `G`, `Gs`, `P`, `PR`, `BF`, `BR` | grille, slats, dark openings front and rear, bumpers |
 | `ws`, `rg`, `hh`, `ld`, `lz`, `lid`, `bed` | windscreen, rear glass, hood width, lid width and lower edge, no lid, pick-up bed `[wall, depth]` |
 | `rs`, `rl`, `mi`, `hd`, `rp`, `sp`, `pf`, `pr` | rub strip, roof rail, mirror, handles, side repeater, spoiler, plates |
-| `BF[3]`, `BR[3]` | fourth value of a bumper: centimetres it stands further out than drawn; the plate follows |
+| `BF[3]`, `BR[3]` | fourth value of a bumper: centimetres it stands further out than drawn; the plate follows. A fifth value moves its sides outward |
 | `rs2` | a second strip or dark sill, written like `rs` |
 | `mz` | height at which the mirror arm meets the body |
 | `noT` | 1 = keep the traced numbers exactly, without the small automatic corrections to roof, hood, windows and bumpers |

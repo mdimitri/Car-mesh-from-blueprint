@@ -389,7 +389,7 @@ def build_spec(t: dict, g) -> dict:
         end = lim_f + 1 if sg > 0 else lim_r - 1
         for f in (.12, .3, .55, .8, 1):
             x = xe + f * (end - xe)
-            if abs(end - xe) > 6: path.append([max(max(half(x, q) for q in (a, z, b)) + 2.6, path[-1][0] + .05), x])
+            if abs(end - xe) > 6: path.append([max(max(half(x, q) for q in (a, z, b)) + 2.6 + (t[key][4] if len(t[key]) > 4 else 0), path[-1][0] + .05), x])
         spec[name] = dict(y=[-a, -b], path=path, depth=6, mat={"c": "chrome", "p": "paint"}.get(t[key][2] if len(t[key]) > 2 else "", "bumper"))
     zp = t.get("pf", 42); hw = 10.5 / 2; pv = t.get("pw", 26)
     ext = lambda key: t[key][3] if t.get(key) and len(t[key]) > 3 else 0      # a bumper that stands further out than drawn
