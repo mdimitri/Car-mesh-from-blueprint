@@ -54,7 +54,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `pp`, `cpf` | half plan outline traced from the top view; softer roof crown at the front `[exponent, from x, to x]` |
 | `gc` | window round the rear corner: outline in the side view, outline in the rear view |
 | `do` | door outlines as traced, by name; `hd` = `[]` leaves the standard handles out |
-| `ma`, `wh_s` | mirror on a rod, points of the rod; slots in the hub cap `[count, inner, outer radius as share of the rim, half angle]` |
+| `ma`, `wh_s` | mirror on a rod, points of the rod; slots in the hub cap `[count, inner, outer radius as share of the rim, half angle]`, a fifth value turns them by so many degrees |
 | `wh_e` | star in a ring on the hub cap, outer radius (MAX and ULTRA) |
 | `cup` | hollows behind the door handles, `[[x0, x1, z0, z1], ..]` in the side view (MAX and ULTRA) |
 | `nl`, `tl` | nose and tail below the bumper in the side view, `[[x, z], ..]` from the floor upwards |

@@ -83,7 +83,7 @@ def openings(r, k):
 def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None, hub=None):
     """tyre radius R, rim radius r, width w, k spokes; V (cm, about the hub, outside = +y), T, N, materials"""
     h = w / 2; o, n = openings(r, k)
-    if slots: n, a, b, c = slots; c = np.radians(c) * np.linspace(-1, 1, 7); o = [(a * r * np.sin(q), a * r * np.cos(q)) for q in c] + [(b * r * np.sin(q), b * r * np.cos(q)) for q in c[::-1]]      # few long slots round the cap
+    if slots: n, a, b, c = slots[:4]; c = np.radians(c) * np.linspace(-1, 1, 7) + np.radians(slots[4] if len(slots) > 4 else 0); o = [(a * r * np.sin(q), a * r * np.cos(q)) for q in c] + [(b * r * np.sin(q), b * r * np.cos(q)) for q in c[::-1]]      # few long slots round the cap
     tr = [(r + .5, -h * .93), (r + 1.6, -h), (R - 2.8, -h * .98), (R - .8, -h * .86), (R, -h * .62), (R, h * .62), (R - .8, h * .86), (R - 2.8, h * .98), (r + 1.6, h), (r + .5, h * .93)]
     if white: j = len(tr) - 2; tr = [*tr[:j], (white, h * .995), *tr[j:]]
     out = []
