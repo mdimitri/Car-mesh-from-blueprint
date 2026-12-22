@@ -516,6 +516,9 @@ class Vehicle:
             ap = (s.t.get("ap") or {}).get(str(i))                      # a traced arch may reach higher than the round one
             if any(Polygon(q).buffer(0).contains(Point(a["axle"][0], -a["axle"][1] + a["b"])) for q in s.t.get("cut") or []): continue      # no body here
             x, z = a["axle"][0], -a["axle"][1]; r_ = max(a["a"], a["b"]) + 6; x0, x1 = max(x - r_, 16), min(x + r_, s.xe - 22); z0, z1 = s.S.floor + 1, max([z + a["b"], *(q[1] for q in ap or [])]) + 1; k = len(V)
+            cut = [Polygon(q).buffer(0) for q in s.t.get("cut") or []]                                    # the plate stays out of what is cut off below the bumpers
+            while x0 < x - a["a"] and any(q.contains(Point(x0, z0)) for q in cut): x0 += 1
+            while x1 > x + a["a"] and any(q.contains(Point(x1, z0)) for q in cut): x1 -= 1
             V += [(x0, 0, z0), (x1, 0, z0), (x1, 0, z1), (x0, 0, z1)]; T += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
         if len(V) == 8:                                                  # and one across the car: from a front arch one looks out at the rear arch on the other side
             x = (V[0][0] + V[1][0] + V[4][0] + V[5][0]) / 4; y, z0, z1 = s.half(x, V[0][2] + 6) - 6, V[0][2], max(V[2][2], V[6][2]); k = len(V)
