@@ -4,11 +4,11 @@ from blueprint2mesh.cage import Part,check,light_info; from blueprint2mesh.gltf 
 from shapely.geometry.polygon import orient
 from shapely.geometry import Polygon,box,Point,LineString
 M3=m3.Manifold
-LEVEL=next((a for a in sys.argv if a in ('max','ultra','high')),'max')          # level of detail
-OUTL,BASE,ARCH,TOL,ANG,SEG={'max':(.02,0,72,.08,(9,7,6,5,5),44),'ultra':(.22,.32,36,.03,(9,),26),'high':(.7,.8,18,.08,(),14)}[LEVEL]
-import surf; surf.SIMPLE[0]=LEVEL=='high'
-import nrm; nrm.NEAR_[0]={'max':.5,'ultra':1.,'high':3.}[LEVEL]
-MAX=LEVEL=='max'; LOW=LEVEL=='high'; NEAR={'max':.3,'ultra':.75,'high':1.6}[LEVEL]
+LEVEL=next((a for a in sys.argv if a in ('max','ultra','high','medium')),'max')          # level of detail
+OUTL,BASE,ARCH,TOL,ANG,SEG={'max':(.02,0,72,.08,(9,7,6,5,5),44),'ultra':(.22,.32,36,.03,(9,),26),'high':(.3,.5,28,.05,(16,),14),'medium':(.7,.8,18,.08,(),14)}[LEVEL]
+import surf; surf.SIMPLE[0]=LEVEL in ('high','medium')
+import nrm; nrm.NEAR_[0]={'max':.5,'ultra':1.,'high':3.,'medium':3.}[LEVEL]
+MAX=LEVEL=='max'; LOW=LEVEL in ('high','medium'); HIGH=LEVEL=='high'; SNAP={'max':.25,'ultra':.25,'high':.5,'medium':1.6}[LEVEL]
 def smooth(p,n=2,keep=48):
     """rounds the bends of a drawn outline, corners sharper than `keep` degrees stay"""
     p=[tuple(map(float,q)) for q in p]
@@ -141,7 +141,7 @@ def carve():
     def pane(host,cutter,name,parent,seal=1.0):
         global S
         if LOW:                                                         # the pane lies over the edge of its opening, so its own outline is what shows
-            add('glass_'+name,cutter(.1)^shell(-1.1,.6),'glass',parent=parent); c=cutter(-1.6)-In(2.2)
+            add('glass_'+name,cutter(.1)^shell(-1.4 if HIGH else -1.1,.6),'glass',parent=parent); c=cutter(-1.6)-In(2.2)
             if host is None: S=S-c; return
             return host-c
         c=cutter(0)
@@ -180,13 +180,13 @@ def carve():
         c=Point(0,z).buffer(r,quad_segs=8); k=.12*r; lines=[LineString([(0,z-.02*r),(.42*r,z+.80*r)]),LineString([(0,z+.02*r-.12*r),(.36*r,z-.78*r),(.80*r,z+.44*r)])]
         lines+=[LineString([(-x,y) for x,y in l.coords]) for l in lines]; let=[l.buffer(.085*r,cap_style='flat',join_style='mitre') for l in lines]; from shapely.ops import unary_union
         sh=c if LOW else unary_union([c.difference(c.buffer(-k)),*[l.intersection(c) for l in let]]).intersection(box(-3,0,99,199)); add(name+'_base',pr(c.buffer(-.3).intersection(box(-3,0,99,199)),'front',x0,x1)^(In(-out)-In(3.8)),'trim',parent=parent); add(name,pr(sh,'front',x0,x1)^(In(-out-.45)-In(.2)),'chrome',parent=parent)
-    badge(63.2,6.7,-10,30,'badge_front','body',2.8 if LOW else .5); badge(84.5,6.9,380,430,'badge_rear','hatch',1.2 if LOW else .35)
+    badge(63.2,6.7,-10,30,'badge_front','body',4. if HIGH else 2.8 if LOW else .5); badge(84.5,6.9,380,430,'badge_rear','hatch',1.2 if LOW else .35)
     add('plate_front',box3(-1.0,2.5,-3,26,42.8,53.2)-(M3() if LOW else In(1.)),'plate',parent='body',kind='plate',end='front')
     S-=pr(smooth([(-3,42),(24,42),(28.5,46),(30.6,55.6),(-3,55.6)]),'front',400,430)-In(1.)
     add('plate_rear',box3(410,416.,-3,26,43.3,54.3)-(M3() if LOW else In(1.6)),'plate',parent='body',kind='plate',end='rear')
     c=smooth([(58,39.4),(60.5,35.6),(73.5,35.6),(76.5,38.6)]); on(c,'front',380,430,.25,'taillight_lens','reflector_',"body")
     # black apron under the rear bumper
-    ap=smooth([(-3,20),(-3,36),(30,36),(48,34.6),(54,31.5),(60,25.5),(61,20)]); S-=M3() if LOW else pr(ap,'front',385,430)-In(1.); add('apron',pr(ap,'front',385,430,-.12)^shell(-.5 if LOW else .2,.95)^box3(300,430,-3,100,25.1,60),'trim',parent='body')
+    ap=smooth([(-3,20),(-3,36),(30,36),(48,34.6),(54,31.5),(60,25.5),(61,20)]); S-=M3() if LOW else pr(ap,'front',385,430)-In(1.); add('apron',pr(ap,'front',385,430,-.12)^shell(-1. if HIGH else -.5 if LOW else .2,.95)^box3(300,430,-3,100,25.1,60),'trim',parent='body')
     # roof spoiler with the high brake light
     sp=smooth([(354,140),(357,141.6),(366,140.8),(376.3,139.6),(377.2,138.6),(373,134.4),(364,134.8)],1); sp=pr(sp,'side',-3,50.5).refine_to_length(6.).warp_batch(lambda v: np.c_[v[:,0]-bulge(abs(v[:,1]))*(v[:,0]>358),v[:,1],v[:,2]-3.0*(v[:,1]/51)**2+.15])
     sp=sp-In(.5)-M3(); add('spoiler',sp-box3(370,380,-3,15,135.4,136.9),'paint',parent='hatch',crease=True)
@@ -214,7 +214,7 @@ def bodymat(V,T):
     C=V[T].mean(1); f=field(*C.T); m=[]; O=outer(V,T)
     for c,a,o in zip(C,f,O):
         if o and not (c[2]<24.8 and c[0]>372): m.append('paint'); continue
-        if (c[0]>345 and 55<c[2]<67 and a>-1.8 and (c[1]>56 or c[2]<63.5)) or (95<c[0]<126 and c[2]>85 and a>-.45): m.append('paint'); continue        # top of the rear bumper, strip under the windscreen
+        if (HIGH and c[0]<60 and 48<c[2]<61 and a>-1.8) or (c[0]>345 and 55<c[2]<67 and a>-1.8 and (c[1]>56 or c[2]<63.5)) or (95<c[0]<126 and c[2]>85 and a>-.45): m.append('paint'); continue        # top of the rear bumper, strip under the windscreen
         q=Point(c[1],c[2]); m.append('grille' if c[0]<30 and (gr_f.buffer(.1).contains(q) or low_f.buffer(.1).contains(q) or fogb_f.buffer(.1).contains(q)) else 'paint' if (c[0]<40 and fog_f.buffer(.1).contains(q)) or (c[0]>400 and c[2]<57 and c[1]<32) or (MAX and a>-.7 and c[2]>25.2) else 'underbody')
     return m
 TS=np.array([.12,.25,.38,.5,.62,.75,.88])
@@ -270,19 +270,24 @@ def mesh(d,tol):
     V[np.abs(V[:,1])<2e-3,1]=0
     if centre: T=T[~(np.abs(V[T][:,:,1]).max(1)==0)]; u,iv=np.unique(T,return_inverse=True); V,T=V[u],iv.reshape(-1,3)
     if FAC<1:
-        sk=not d['crease'] and d['mat'] in ('skin','body'); w=np.where(np.abs(field(*V.T))<.6,1.,.12 if LOW else .4) if sk else None
+        sk=not d['crease'] and d['mat'] in ('skin','body'); w=np.where(np.abs(field(*V.T))<.6,1.,.2 if HIGH else .12 if LOW else .4) if sk else None
         V,T=best(V,T,CAP.get(d['n']) or max(12,len(T)*FAC),centre,w,.25 if sk else .5,sk)
         if sk:                                                          # corners of the skin go back onto the true surface
             f=field(*V.T); i=np.where(np.abs(f)<(1.5 if LOW else .6))[0]; k=V[i]
             for _ in range(2):
                 e=.2; g=np.stack([field(*(k+q).T)-field(*(k-q).T) for q in np.eye(3)*e],1)/(2*e); k=k-field(*k.T)[:,None]*g/np.maximum((g*g).sum(1),.2)[:,None]
-            k=V[i]+np.clip(k-V[i],-(1.6 if LOW else .25),1.6 if LOW else .25); k[V[i][:,1]==0,1]=0; k[V[i][:,2]<17.6,2]=V[i][V[i][:,2]<17.6,2]; V[i]=k
+            k=V[i]+np.clip(k-V[i],-SNAP,SNAP); k[V[i][:,1]==0,1]=0; k[V[i][:,2]<17.6,2]=V[i][V[i][:,2]<17.6,2]; V[i]=k
     if not d['crease']:
         T=flip(V,T)
         for a_ in ANG: V,T=split(V,T,a_,2.); T=flip(V,T)
     N=normals(V,T,cos=.5 if not MAX and not d['crease'] else .7 if d.get('fld') else 2 if d['crease'] else .80,fld=mf() if d.get('fld') else None); m=d['mat']; m=skin(V,T) if m=='skin' else bodymat(V,T) if m=='body' else list(m(V,T)) if callable(m) else [m]*len(T); return V,T,N,m,centre
 import os
-FAC={'max':.54,'ultra':.34,'high':.24}[LEVEL]; FAC=float(os.environ.get('FAC',FAC)); TOL=float(os.environ.get('TOL',TOL)); CAP=dict(cover_F=24,cluster_F=28,cover_R=20,cluster_R=20,cover_hatch_=20,cluster_hatch_=20,light_head_=20,grille_slats=36,fog_slats_=12,badge_front=26,badge_rear=26,glass_mirror_=16,plate_front=8,plate_rear=8,light_brake_high=8,cowl=30,grille_bar=22,spoiler=36,apron=24,handle_F=12,handle_R=12,trim_mirror_=10,reflector_=10,glass_F=26,glass_R=20,glass_Q=12,glass_windscreen=70,glass_rear=48,mirror_=22,housing_mirror_=36,hood=70,hatch=110,door_F=210,door_R=190,light_tail_inner_=14,body=int(os.environ.get('BODY') or 610)) if LOW else dict(glass_mirror_=160 if MAX else 40)
+FAC={'max':.54,'ultra':.34,'high':.24,'medium':.24}[LEVEL]; FAC=float(os.environ.get('FAC',FAC)); TOL=float(os.environ.get('TOL',TOL)); CAP=dict(cover_F=24,cluster_F=28,cover_R=20,cluster_R=20,cover_hatch_=20,cluster_hatch_=20,light_head_=20,grille_slats=36,fog_slats_=12,badge_front=26,badge_rear=26,glass_mirror_=16,plate_front=8,plate_rear=8,light_brake_high=8,cowl=30,grille_bar=22,spoiler=36,apron=24,handle_F=12,handle_R=12,trim_mirror_=10,reflector_=10,glass_F=26,glass_R=20,glass_Q=12,glass_windscreen=70,glass_rear=48,mirror_=22,housing_mirror_=36,hood=70,hatch=110,door_F=210,door_R=190,light_tail_inner_=14,body=int(os.environ.get('BODY') or 610)) if LOW else dict(glass_mirror_=160 if MAX else 40)
+if HIGH:                                                                 # as medium, with 3 times the body panels and 2 times the lamps
+    for k in ('body','hood','hatch','door_F','door_R','handle_F','handle_R','spoiler','housing_mirror_','mirror_'): CAP[k]=int(CAP[k]*float(os.environ.get('KB',2.0)))
+    for k in ('cover_F','cluster_F','cover_R','cluster_R','cover_hatch_','cluster_hatch_','light_head_','light_tail_inner_'): CAP[k]=int(CAP[k]*float(os.environ.get('KL',2)))
+    for k in ('light_turn_F','light_tail_','light_turn_R','reverse_lamp_','light_brake_high'): CAP[k]=int(float(os.environ.get('KL',2))*CAP.get(k,14))
+if HIGH: CAP.update(glass_windscreen=100,apron=40,glass_Q=20,glass_R=24,glass_F=32)
 def weld(V,T):
     q,i=np.unique(np.round(V,3),axis=0,return_inverse=True); return q,i.reshape(-1)[T]
 def _m(i): d=P[i]; return mesh(d,(.16 if MAX else .45 if not LOW else 1.1) if d.get('fld') else (.08 if MAX else .15 if not LOW else .3) if d['crease'] else TOL)
@@ -320,7 +325,7 @@ def finish():
     for cx,e in ((87,'F'),(343,'R')):
         for sg,s in ((1,'L'),(-1,'R')):
             hub=np.array([(215-cx)*10,sg*(742 if e=='F' else 738),314.])
-            V,T,N,m=wheel(SEG,{'max':None,'ultra':850,'high':0}[LEVEL]); V=V*[1,sg,1]; N=N*[1,sg,1]
+            V,T,N,m=wheel(SEG,{'max':None,'ultra':850,'high':0,'medium':0}[LEVEL]); V=V*[1,sg,1]; N=N*[1,sg,1]
             if sg<0: T=T[:,::-1]; N=N[:,::-1]
             p=Part(f'wheel_{e}{s}',V+hub,T,m,tuple(hub),None,dict(kind='wheel',radius=.314,width=.225,spin_axis=[1,0,0],steer_axis=[0,1,0] if e=='F' else None,suspension_axis=[0,1,0],suspension_travel=[-.08,.06])); p.N=N; parts.append(p)
     return parts
