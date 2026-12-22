@@ -120,7 +120,10 @@ async function showVehicle(entry) {
   applyNormals();
   applyShading();
   applyFinish();
-  $('info').textContent = `${entry.brand ? entry.brand + ' — ' : ''}${entry.name}\n${state.tris.toLocaleString()} triangles\n${state.parts.length} animated parts`;
+  const known = (state.list || []).filter((v) => v.tris);
+  const avg = known.length ? Math.round(known.reduce((t, v) => t + v.tris, 0) / known.length) : 0;
+  $('info').textContent = `${entry.brand ? entry.brand + ' — ' : ''}${entry.name}\n${Math.round(state.tris).toLocaleString()} triangles` +
+    (avg ? `\nLibrary: ${known.length} cars, average ${avg.toLocaleString()} triangles` : '') + `\n${state.parts.length} animated parts`;
   document.querySelectorAll('.veh').forEach((e) => e.classList.toggle('sel', e.dataset.id === entry.id));
 }
 
@@ -468,7 +471,7 @@ async function main() {
   };
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  $('hud').textContent = 'viewer v3 · GPU: ' + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown');
+  $('hud').textContent = 'viewer v4 · GPU: ' + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown');
   let list = await loadManifest();
   $('empty').style.display = list.length ? 'none' : 'block';
   if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder', brand: 'Demo' }];

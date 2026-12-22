@@ -13,6 +13,20 @@ BRANDS = ["Alfa Romeo", "Land Rover", "Mercedes-Benz", "Mercedes", "Volkswagen",
 
 import re, struct
 _cache = {}
+def count_tris(j):
+    acc = j.get("accessors", [])
+    per = []
+    for m in j.get("meshes", []):
+        t = 0
+        for p in m.get("primitives", []):
+            if p.get("mode", 4) != 4: continue
+            a = p.get("indices", p.get("attributes", {}).get("POSITION"))
+            if a is not None and p.get("indices") is None: a = p["attributes"]["POSITION"]
+            t += acc[a]["count"] // 3 if a is not None else 0
+        per.append(t)
+    uses = [n["mesh"] for n in j.get("nodes", []) if "mesh" in n]
+    return sum(per[i] for i in uses) if uses else sum(per)
+
 def glb_extras(path):
     """asset.extras (brand/title) from a .glb's JSON chunk, cached by mtime."""
     try:
@@ -24,7 +38,9 @@ def glb_extras(path):
                 head = f.read(20)
                 if head[:4] == b"glTF" and head[16:20] == b"JSON":
                     n = struct.unpack("<I", head[12:16])[0]
-                    ex = json.loads(f.read(n)).get("asset", {}).get("extras", {}) or {}
+                    j = json.loads(f.read(n))
+                    ex = dict(j.get("asset", {}).get("extras", {}) or {})
+                    ex["_tris"] = count_tris(j)
         _cache[key] = ex
         return ex
     except Exception:
@@ -69,7 +85,8 @@ class H(http.server.SimpleHTTPRequestHandler):
                         ex = glb_extras(os.path.join(root, f))
                         if "name" not in meta and ex.get("title"): meta["name"] = ex["title"]
                         if "brand" not in meta and ex.get("brand"): meta["brand"] = ex["brand"]
-                        vehicles.append({"id": rel, "file": rel, "url": "/lib/" + urllib.parse.quote(rel),
+                        tris = ex.get("_tris")
+                        vehicles.append({"tris": tris, "id": rel, "file": rel, "url": "/lib/" + urllib.parse.quote(rel),
                                          "name": meta.get("name", pretty(os.path.splitext(f)[0])),
                                          "brand": meta.get("brand", brand_of(os.path.splitext(f)[0])),
                                          "sub": meta.get("sub", "")})
