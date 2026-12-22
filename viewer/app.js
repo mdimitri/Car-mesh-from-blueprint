@@ -2,7 +2,6 @@ import * as THREE from './vendor/three.module.js';
 import { OrbitControls } from './vendor/addons/OrbitControls.js';
 import { GLTFLoader } from './vendor/addons/GLTFLoader.js';
 import { toCreasedNormals } from './vendor/addons/utils/BufferGeometryUtils.js';
-import { RoomEnvironment } from './vendor/addons/RoomEnvironment.js';
 import { buildDemoCar } from './demo.js';
 
 /* Conventions (glTF): +Y up, car faces +Z, left side = +X, bottom of car at y=0.
@@ -29,8 +28,31 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(FOG);
 scene.fog = new THREE.Fog(FOG, 12, 60);
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.6;
+function studioEnv() {
+  const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#9fb3d1'); sky.addColorStop(0.42, '#6e7d93'); sky.addColorStop(0.5, '#3a4252'); sky.addColorStop(0.52, '#14171d'); sky.addColorStop(1, '#0a0b0e');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  const box = (x, y, w, h, a) => {   // soft rectangular light
+    const gr = g.createRadialGradient(x + w / 2, y + h / 2, 0, x + w / 2, y + h / 2, Math.max(w, h) * 0.7);
+    gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(0.7, `rgba(255,255,255,${a * 0.9})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(x - 40, y - 40, w + 80, h + 80);
+  };
+  box(300, 90, 520, 170, 1);     // big key light
+  box(1100, 60, 700, 120, 0.95); // overhead strip
+  box(1500, 270, 160, 260, 0.9); // side strip
+  box(60, 280, 140, 240, 0.8);
+  box(820, 300, 160, 190, 0.7);  // rim light
+  g.fillStyle = 'rgba(255,214,170,.55)'; g.fillRect(1750, 330, 120, 150);   // warm kicker
+  const t = new THREE.CanvasTexture(c);
+  t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
+  const env = pmrem.fromEquirectangular(t).texture; t.dispose();
+  return env;
+}
+scene.environment = studioEnv();
+scene.environmentIntensity = 1.15;
+renderer.toneMappingExposure = 1.0;
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 400);
 const controls = new OrbitControls(camera, canvas);
@@ -40,7 +62,7 @@ controls.screenSpacePanning = true;
 
 const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 4;
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
 const light = { az: 35, el: 50, dist: 1.5, base: 8, target: new THREE.Vector3() };
@@ -108,6 +130,7 @@ async function showVehicle(entry) {
     root = gltf.scene;
   }
   holder.add(root);
+  upgradeMaterials(root);
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   root.position.y -= box.min.y;               // sit exactly on the plane
@@ -120,11 +143,33 @@ async function showVehicle(entry) {
   applyNormals();
   applyShading();
   applyFinish();
+  showCard(entry, new THREE.Box3().setFromObject(root));
   const known = (state.list || []).filter((v) => v.tris);
   const avg = known.length ? Math.round(known.reduce((t, v) => t + v.tris, 0) / known.length) : 0;
   $('info').textContent = `${entry.brand ? entry.brand + ' — ' : ''}${entry.name}\n${Math.round(state.tris).toLocaleString()} triangles` +
     (avg ? `\nLibrary: ${known.length} cars, average ${avg.toLocaleString()} triangles` : '') + `\n${state.parts.length} animated parts`;
   document.querySelectorAll('.veh').forEach((e) => e.classList.toggle('sel', e.dataset.id === entry.id));
+}
+
+function showCard(entry, box) {
+  const size = box.getSize(new THREE.Vector3());
+  let model = entry.name || '', year = '';
+  const ym = /\b((?:19|20)\d\d)\b\s*$/.exec(model);
+  if (ym) { year = ym[1]; model = model.slice(0, ym.index).trim(); }
+  const brand = entry.brand || '';
+  if (brand && model.toLowerCase().startsWith(brand.toLowerCase() + ' ')) model = model.slice(brand.length).trim();
+  $('cBrand').textContent = brand;
+  $('cModel').textContent = model || entry.name;
+  $('cYear').textContent = year;
+  const idx = (state.list || []).findIndex((v) => v.id === entry.id);
+  $('cIdx').textContent = idx >= 0 ? `Model ${idx + 1} of ${state.list.length}` : '';
+  const wf = state.parts.filter((p) => p.kind === 'wheel');
+  const zs = wf.map((p) => p.node.getWorldPosition(new THREE.Vector3()).z);
+  const wb = zs.length >= 2 ? Math.max(...zs) - Math.min(...zs) : 0;
+  const m = (v) => v.toFixed(2) + ' m';
+  const stats = [['Triangles', Math.round(state.tris).toLocaleString()], ['Length', m(size.z)], ['Width', m(size.x)], ['Height', m(size.y)]];
+  if (wb > 0.5) stats.push(['Wheelbase', m(wb)]);
+  $('cStats').innerHTML = stats.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
 }
 
 function frame(box) {
@@ -144,6 +189,45 @@ function resetView() {
   camera.position.copy(state.home.pos);
   controls.target.copy(state.home.target);
   controls.update();
+}
+
+/* ---------- realistic material looks (by material name) ---------- */
+const LOOK = {
+  glass:         { color: 0x070d14, metalness: 0, roughness: 0.02, clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: 1.9, ior: 1.52, specularIntensity: 1 },
+  trim:          { metalness: 0, roughness: 0.62, clearcoat: 0.1, envMapIntensity: 0.8 },
+  tire:          { color: 0x0e0e10, metalness: 0, roughness: 0.93, sheen: 0.35, sheenRoughness: 0.8, envMapIntensity: 0.4 },
+  rim:           { metalness: 1, roughness: 0.2, envMapIntensity: 1.5 },
+  rim_dark:      { metalness: 0.85, roughness: 0.42, envMapIntensity: 1.1 },
+  chrome:        { color: 0xdfe3ea, metalness: 1, roughness: 0.06, envMapIntensity: 1.8 },
+  bumper:        { metalness: 0, roughness: 0.48, clearcoat: 0.25, clearcoatRoughness: 0.3 },
+  mirror:        { metalness: 0, roughness: 0.4, clearcoat: 0.3 },
+  grille:        { metalness: 0.3, roughness: 0.4, clearcoat: 0.2 },
+  slat:          { metalness: 0.6, roughness: 0.25 },
+  plate:         { roughness: 0.38, clearcoat: 0.4 },
+  underbody:     { metalness: 0, roughness: 1, envMapIntensity: 0.2 },
+  reflector:     { color: 0xd8dde6, metalness: 1, roughness: 0.12, envMapIntensity: 1.8 },
+  lens:          { roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: 2, depthWrite: false },
+  headlight_lens:{ roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: 1.8 },
+  indicator_lens:{ roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.5 },
+  taillight_lens:{ roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.5 },
+  reverse_lens:  { roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.5 },
+  beacon:        { roughness: 0.15, clearcoat: 1, envMapIntensity: 1.5 },
+  canopy:        { roughness: 0.85, metalness: 0 },
+  canvas:        { roughness: 0.95, metalness: 0 },
+  wood:          { roughness: 0.6, metalness: 0, clearcoat: 0.2 },
+};
+function upgradeMaterials(root) {
+  const cache = new Map();
+  const up = (old) => {
+    if (cache.has(old)) return cache.get(old);
+    const look = LOOK[old.name?.toLowerCase()];
+    if (!look || /^(paint|paint2|body)$/i.test(old.name) || !old.isMeshStandardMaterial) { cache.set(old, old); return old; }
+    const m = new THREE.MeshPhysicalMaterial({ name: old.name, color: old.color, transparent: old.transparent, opacity: old.opacity, side: old.side });
+    Object.assign(m, look);
+    if (look.color !== undefined) m.color = new THREE.Color(look.color);
+    cache.set(old, m); return m;
+  };
+  root.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(up) : up(o.material); });
 }
 
 /* ---------- part discovery ---------- */
@@ -471,11 +555,12 @@ async function main() {
   };
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  $('hud').textContent = 'viewer v4 · GPU: ' + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown');
+  $('hud').textContent = 'viewer v5 · GPU: ' + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown');
   let list = await loadManifest();
   $('empty').style.display = list.length ? 'none' : 'block';
   if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder', brand: 'Demo' }];
   state.list = list;
+  $('libCount').textContent = list.length + (list.length === 1 ? ' model' : ' models');
   buildList(list);
   const want = new URLSearchParams(location.search).get('v');
   await showVehicle(list.find((v) => v.id === want) || list[0]);

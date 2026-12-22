@@ -40,15 +40,24 @@
   label.ctl { display:flex; align-items:center; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:5px 10px; }
   input[type=range] { width:90px; } input[type=color] { width:28px; height:22px; border:0; background:none; padding:0; }
   #tip { position:fixed; pointer-events:none; background:#000c; padding:4px 8px; border-radius:6px; font-size:12px; display:none; }
-  #hint { position:fixed; left:276px; bottom:12px; color:var(--dim); font-size:12px; text-shadow:0 1px 2px #000; }
-  #hud { position:fixed; right:16px; bottom:12px; color:var(--dim); font-size:12px; text-align:right; text-shadow:0 1px 2px #000; }
+  #card { position:fixed; left:292px; bottom:44px; pointer-events:none; text-shadow:0 2px 12px #000c; max-width:calc(100vw - 340px); }
+  #cBrand { font-size:15px; font-weight:700; letter-spacing:.28em; text-transform:uppercase; color:var(--accent); }
+  #cModel { font:600 40px/1.1 'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif; letter-spacing:-.01em; margin:2px 0 0; }
+  #cYear { font-size:18px; color:var(--dim); margin-left:2px; }
+  #cIdx { font-size:12px; color:var(--dim); margin-top:2px; }
+  #cStats { display:flex; gap:26px; margin-top:12px; flex-wrap:wrap; }
+  #cStats div { display:flex; flex-direction:column; }
+  #cStats b { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+  #cStats span { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); }
+  #hint { position:fixed; right:16px; bottom:12px; text-align:right; color:var(--dim); font-size:12px; text-shadow:0 1px 2px #000; }
+  #hud { position:fixed; right:16px; bottom:30px; color:var(--dim); font-size:12px; text-align:right; text-shadow:0 1px 2px #000; }
   #empty { position:fixed; left:276px; right:0; top:50%; text-align:center; color:var(--dim); display:none; }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
 <div id="side">
-  <h1>Vehicle library</h1>
+  <h1>Vehicle library <em id="libCount" style="float:right;font-style:normal;color:var(--accent)"></em></h1>
   <input id="search" type="search" placeholder="Search brand or model" style="margin:0 8px 8px;padding:7px 10px;background:#0d1017;color:inherit;border:1px solid var(--line);border-radius:8px;font:inherit">
   <div id="list"></div>
   <div id="info"></div>
@@ -96,9 +105,10 @@
   <small>Or drag the yellow sun handle in the scene.</small>
 </div>
 <div id="tip"></div>
+<div id="card"><div id="cBrand"></div><div id="cModel"></div><div id="cYear"></div><div id="cIdx"></div><div id="cStats"></div></div>
 <div id="hint">Drag: orbit · Right-drag: pan · Wheel: zoom · Click doors, hood, trunk, mirrors, wheels, lights</div>
 <div id="hud"></div>
 <div id="empty">No vehicles in the library yet — showing the built-in demo car.</div>
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>
