@@ -1,5 +1,7 @@
 """Serve the vehicle library viewer.  Usage: python serve.py [library_dir] [port]
 library_dir defaults to ..\\output (any *.glb in it, recursively, shows up in the selector).
+Models may also sit inside library_dir/packs/*.zip (GLBs at the top level); a pack beats a loose file of the same name,
+and a newer pack beats an older one. Packs are read in place, never unpacked.
 Optional sidecar <name>.json next to a glb: {"name": "...", "brand": "...", "sub": "..."}"""
 import http.server, json, os, sys, urllib.parse
 
@@ -28,24 +30,70 @@ def count_tris(j):
     uses = [n["mesh"] for n in j.get("nodes", []) if "mesh" in n]
     return sum(per[i] for i in uses) if uses else sum(per)
 
-def glb_extras(path):
-    """asset.extras (brand/title) from a .glb's JSON chunk, cached by mtime."""
+import zipfile, time
+
+GLB_EXT = (".glb", ".gltf")
+
+def open_src(src):
+    """Open a catalog source: ('file', path, None, mtime) or ('zip', zip_path, member, mtime) -> binary file-like."""
+    kind, path, member, _ = src
+    if kind == "file": return open(path, "rb")
+    zf = zipfile.ZipFile(path)
+    f = zf.open(member)
+    orig = f.close
+    f.close = lambda: (orig(), zf.close())
+    return f
+
+def read_src(src):
+    with open_src(src) as f: return f.read()
+
+def glb_extras(src):
+    """asset.extras (brand/title) plus _tris from a .glb's JSON chunk, cached by source + mtime."""
+    key = src
+    if key in _cache: return _cache[key]
+    ex = {}
     try:
-        key = (path, os.path.getmtime(path))
-        if key in _cache: return _cache[key]
-        ex = {}
-        if path.lower().endswith(".glb"):
-            with open(path, "rb") as f:
+        if src[2] is None and src[1].lower().endswith(".glb") or src[2] and src[2].lower().endswith(".glb"):
+            with open_src(src) as f:
                 head = f.read(20)
                 if head[:4] == b"glTF" and head[16:20] == b"JSON":
                     n = struct.unpack("<I", head[12:16])[0]
                     j = json.loads(f.read(n))
                     ex = dict(j.get("asset", {}).get("extras", {}) or {})
                     ex["_tris"] = count_tris(j)
-        _cache[key] = ex
-        return ex
     except Exception:
-        return {}
+        ex = {}
+    _cache[key] = ex
+    return ex
+
+_cat = {"t": 0, "v": None}
+def catalog():
+    """rel path -> source for every model: loose files under LIB, then packs/*.zip (a pack beats a loose file,
+    and among packs the one with the later file time wins). Rescanned at most every 2 seconds."""
+    if time.time() - _cat["t"] < 2 and _cat["v"] is not None: return _cat["v"]
+    cat = {}
+    packs_dir = os.path.join(LIB, "packs")
+    for root, dirs, files in os.walk(LIB):
+        if os.path.abspath(root) == LIB and "packs" in dirs: dirs.remove("packs")
+        for f in files:
+            if f.lower().endswith(GLB_EXT):
+                full = os.path.join(root, f)
+                rel = os.path.relpath(full, LIB).replace(os.sep, "/")
+                cat[rel] = ("file", full, None, os.path.getmtime(full))
+    if os.path.isdir(packs_dir):
+        zips = sorted((os.path.getmtime(os.path.join(packs_dir, z)), z) for z in os.listdir(packs_dir) if z.lower().endswith(".zip"))
+        for mt, z in zips:                       # oldest first, so later packs overwrite earlier ones
+            zp = os.path.join(packs_dir, z)
+            try:
+                with zipfile.ZipFile(zp) as zf:
+                    for info in zf.infolist():
+                        if info.is_dir() or not info.filename.lower().endswith(GLB_EXT): continue
+                        rel = info.filename.replace("\\", "/").split("/")[-1]      # GLBs sit at the top level of a pack
+                        cat[rel] = ("zip", zp, info.filename, mt)
+            except Exception:
+                pass                              # half-copied or corrupt zip: ignore until it is complete
+    _cat["t"] = time.time(); _cat["v"] = cat
+    return cat
 
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
 def find_sketch(stem):
@@ -82,37 +130,37 @@ class H(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if path == "/library.json":
+            _cat["t"] = 0
+            cat = catalog()
             vehicles = []
-            for root, dirs, files in os.walk(LIB):
-                if os.path.abspath(root) == LIB and "lod" in dirs: dirs.remove("lod")   # lod/<level>/ holds lower-detail copies
-                for f in sorted(files):
-                    if f.lower().endswith((".glb", ".gltf")):
-                        if re.search(r"\.(ultra|high|medium)\.(glb|gltf)$", f.lower()): continue   # detail levels are attached to the base car
-                        rel = os.path.relpath(os.path.join(root, f), LIB).replace(os.sep, "/")
-                        meta = {}
-                        side = os.path.join(root, os.path.splitext(f)[0] + ".json")
-                        if os.path.exists(side):
-                            try: meta = json.load(open(side, encoding="utf-8"))
-                            except Exception: pass
-                        ex = glb_extras(os.path.join(root, f))
-                        if "name" not in meta and ex.get("title"): meta["name"] = ex["title"]
-                        if "brand" not in meta and ex.get("brand"): meta["brand"] = ex["brand"]
-                        tris = ex.get("_tris")
-                        variants = {"max": {"url": "/lib/" + urllib.parse.quote(rel), "tris": tris}}
-                        stem_rel, ext = os.path.splitext(rel)
-                        for q in ("ultra", "high", "medium"):
-                            for cand in (stem_rel + "." + q + ext, "lod/" + q + "/" + rel):    # name.ultra.glb  or  lod/ultra/name.glb
-                                lp = os.path.join(LIB, cand)
-                                if os.path.isfile(lp):
-                                    variants[q] = {"url": "/lib/" + urllib.parse.quote(cand), "tris": glb_extras(lp).get("_tris")}
-                                    break
-                        sk = find_sketch(os.path.splitext(f)[0])
-                        vehicles.append({"tris": tris, "variants": variants, "sketch": ("/sketch/" + urllib.parse.quote(sk)) if sk else None, "id": rel, "file": rel, "url": "/lib/" + urllib.parse.quote(rel),
-                                         "name": meta.get("name", pretty(os.path.splitext(f)[0])),
-                                         "brand": meta.get("brand", brand_of(os.path.splitext(f)[0])),
-                                         "sub": meta.get("sub", "")})
+            for rel, src in sorted(cat.items()):
+                f = rel.split("/")[-1]
+                if rel.startswith("lod/") or re.search(r"\.(ultra|high|medium)\.(glb|gltf)$", f.lower()): continue   # levels attach to the base car
+                stem = os.path.splitext(f)[0]
+                meta = {}
+                if src[0] == "file":
+                    side = os.path.splitext(src[1])[0] + ".json"
+                    if os.path.exists(side):
+                        try: meta = json.load(open(side, encoding="utf-8"))
+                        except Exception: pass
+                ex = glb_extras(src)
+                if "name" not in meta and ex.get("title"): meta["name"] = ex["title"]
+                if "brand" not in meta and ex.get("brand"): meta["brand"] = ex["brand"]
+                tris = ex.get("_tris")
+                variants = {"max": {"url": "/lib/" + urllib.parse.quote(rel), "tris": tris}}
+                base, ext = os.path.splitext(rel)
+                for q in ("ultra", "high", "medium"):
+                    for cand in (base + "." + q + ext, "lod/" + q + "/" + rel):    # name.ultra.glb  or  lod/ultra/name.glb
+                        if cand in cat:
+                            variants[q] = {"url": "/lib/" + urllib.parse.quote(cand), "tris": glb_extras(cat[cand]).get("_tris")}
+                            break
+                sk = find_sketch(stem)
+                vehicles.append({"tris": tris, "variants": variants, "sketch": ("/sketch/" + urllib.parse.quote(sk)) if sk else None,
+                                 "id": rel, "file": rel, "url": "/lib/" + urllib.parse.quote(rel),
+                                 "name": meta.get("name", pretty(stem)), "brand": meta.get("brand", brand_of(stem)), "sub": meta.get("sub", "")})
             vehicles.sort(key=lambda v: (v["brand"].lower(), v["name"].lower()))
-            body = json.dumps({"vehicles": vehicles}).encode()
+            sig = "%d:%d" % (len(cat), int(max([s_[3] for s_ in cat.values()] or [0])))
+            body = json.dumps({"vehicles": vehicles, "sig": sig}).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
         if path.startswith("/sketch/"):
@@ -126,12 +174,12 @@ class H(http.server.SimpleHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         if path.startswith("/lib/"):
             rel = urllib.parse.unquote(path[5:])
-            full = os.path.abspath(os.path.join(LIB, rel))
-            if not full.startswith(LIB + os.sep) or not os.path.isfile(full):
-                self.send_error(404); return
-            data = open(full, "rb").read()
+            src = catalog().get(rel)
+            if src is None: self.send_error(404); return
+            try: data = read_src(src)
+            except Exception: self.send_error(404); return
             self.send_response(200)
-            self.send_header("Content-Type", "model/gltf-binary" if full.lower().endswith(".glb") else "model/gltf+json")
+            self.send_header("Content-Type", "model/gltf-binary" if rel.lower().endswith(".glb") else "model/gltf+json")
             self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         super().do_GET()
     def log_message(self, *a): pass

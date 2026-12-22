@@ -106,7 +106,7 @@ const state = { quality: (() => { try { return localStorage.getItem('quality') |
 async function loadManifest() {
   try {
     const r = await fetch('library.json', { cache: 'no-store' });
-    if (r.ok) return (await r.json()).vehicles || [];
+    if (r.ok) { const d = await r.json(); state.sig = d.sig; return d.vehicles || []; }
   } catch (e) {}
   return [];
 }
@@ -651,6 +651,20 @@ function buildList(list) {
 }
 $('search').oninput = () => buildList(state.list);
 
+async function refreshLibrary() {     // pick up new models / packs without restarting
+  try {
+    const r = await fetch('library.json', { cache: 'no-store' });
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d.sig === state.sig || !(d.vehicles || []).length) return;
+    state.sig = d.sig; state.list = d.vehicles;
+    $('libCount').textContent = d.vehicles.length + (d.vehicles.length === 1 ? ' model' : ' models');
+    buildList(d.vehicles);
+    const cur = d.vehicles.find((v) => v.id === state.current?.id);
+    if (cur) { state.current = { ...state.current, variants: cur.variants }; updateQualityUI(state.current); }
+  } catch (e) {}
+}
+
 async function main() {
   resize();
   renderer.debug.onShaderError = (gl, prog, vs, fs) => {
@@ -664,7 +678,7 @@ async function main() {
   let warn = '';
   if (/SwiftShader|Basic Render|llvmpipe|Software/i.test(gpu)) warn = '  ⚠ SOFTWARE rendering: turn on "Use graphics acceleration" in Chrome settings';
   else if (!/NVIDIA|GeForce|RTX|Radeon RX|Arc/i.test(gpu) && /Intel|UHD|Iris|Vega|Graphics/i.test(gpu)) warn = '  ⚠ integrated GPU: close ALL Chrome windows, then run start.bat again';
-  $('hud').textContent = 'viewer v10 · GPU: ' + gpu + warn;
+  $('hud').textContent = 'viewer v11 · GPU: ' + gpu + warn;
   let list = await loadManifest();
   $('empty').style.display = list.length ? 'none' : 'block';
   if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder', brand: 'Demo' }];
@@ -674,6 +688,7 @@ async function main() {
   const want = new URLSearchParams(location.search).get('v');
   await showVehicle(list.find((v) => v.id === want) || list[0]);
   animate();
+  setInterval(refreshLibrary, 6000);
 }
 main();
 window.__lib = { state, camera, controls, renderer, scene, toggle };
