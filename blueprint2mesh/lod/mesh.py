@@ -109,14 +109,22 @@ def spots(V, T, n):
     return P[i, 0] + u[:, :1] * (P[i, 1] - P[i, 0]) + u[:, 1:] * (P[i, 2] - P[i, 0])
 
 
-def best(V, T, n, centre, w, loose, keep, qs=(.15, .35, .6, .85), ks=(.92, 1.)):
+def outline(V, T, step=1.):
+    """points along the sharp edges of a part: the outline of a panel, which must stay in place or its gap opens"""
+    n = len(V); u = unit(facen(V, T)); e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]).astype(np.int64); f = np.tile(np.arange(len(T)), 3); k = e[:, 0] * n + e[:, 1]; o = np.argsort(k); r = e[:, 1] * n + e[:, 0]
+    j = o[np.minimum(np.searchsorted(k[o], r), len(k) - 1)]; q = e[(k[j] == r) & ((u[f] * u[f[j]]).sum(1) < .6) & (e[:, 0] < e[:, 1])]; A, B = V[q[:, 0]], V[q[:, 1]]; m = np.maximum(np.ceil(np.linalg.norm(B - A, axis=1) / step).astype(int), 1); i = np.repeat(np.arange(len(q)), m); t = ((np.arange(len(i)) - np.repeat(np.cumsum(m) - m, m)) / m[i])[:, None]
+    return A[i] * (1 - t) + B[i] * t
+
+
+def best(V, T, n, centre, w, loose, keep, qs=(.15, .35, .6, .85), ks=(.92, 1.), edge=0.):
     """tries several reductions to about n faces and keeps the one that stays closest to the full part"""
-    A = keep(spots(V, T, 4000)); ka = KD(A); out = []
+    A = keep(spots(V, T, 4000)); ka = KD(A); out = []; R = keep(outline(V, T)) if edge else ()
     for q in qs:
         for k in ks:
             v, t = reduce(V, T, n * k, centre, w, loose, q); B = keep(spots(v, t, 4000))
             if len(B) < 50: continue
-            d = np.r_[ka.query(B)[0], KD(B).query(A)[0]]; out.append((np.sqrt((d * d).mean()) * max(len(t) / n, 1.) ** .7 + .02 * np.percentile(d, 99.5), len(out), v, t))
+            d = np.r_[ka.query(B)[0], KD(B).query(A)[0]]; r = keep(outline(v, t)) if len(R) else (); gap = np.r_[KD(r).query(R)[0], KD(R).query(r)[0]] if len(r) else np.zeros(1)
+            out.append((np.sqrt((d * d).mean()) * max(len(t) / n, 1.) ** .7 + .02 * np.percentile(d, 99.5) + edge * np.percentile(gap, 99), len(out), v, t))
     return min(out, key=lambda o: o[:2])[2:] if out else reduce(V, T, n, centre, w, loose)
 
 

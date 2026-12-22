@@ -24,7 +24,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `gr` | windows in the slope of the roof, outlines in the side view |
 | `Go`, `Ro` | openings in the nose and tail as drawn: `p` outline `[[v, z], ...]` (half, from the centre line), `s` slats such as `h4` or `v7`, `m` material |
 | `lip` | how far (cm) the rear edge of the boot lid may stand out over the tail below it; also keeps the front edge of the hood from standing out over the nose |
-| `pt`, `mo`, `noE` | tolerance of the plan outline, roundness of the mirrors, keep the hood edge as traced |
+| `pt`, `mo`, `noE` | tolerance of the plan outline, roundness of the mirrors (below .2: a square-cut box), keep the hood edge as traced |
 | `G`, `Gs`, `P`, `PR`, `BF`, `BR` | grille, slats, dark openings front and rear, bumpers |
 | `ws`, `rg`, `hh`, `ld`, `lz`, `lid`, `bed` | windscreen, rear glass, hood width, lid width and lower edge, no lid, pick-up bed `[wall, depth]` |
 | `rs`, `rl`, `mi`, `hd`, `rp`, `sp`, `pf`, `pr` | rub strip, roof rail, mirror, handles, side repeater, spoiler, plates |
@@ -34,6 +34,8 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `noT` | 1 = keep the traced numbers exactly, without the small automatic corrections to roof, hood, windows and bumpers |
 | `tu`, `bx`, `ex`, `FL`, `RL` | extra tubes, boxes, profiles, raised lines on nose and tail |
 | `f`, `s`, `ar`, `k`, `ri`, `tw`, `col` | floor, sill, wheel arches, spokes, rim, tyre width, paint |
+| `bd` | side-view bands standing on the body, `{p: outline, o: thickness, m: material}`: dark wheel-arch flares and sills |
+| `ph`, `pw`, `spm` | plate height, plate half width, material of the roof spoiler |
 
 ## Trucks
 `cab` = x where the cab ends: the shell stops there and the rest is put together from the blocks in `K`. Extra axles come from `wh`; `dual` marks twin tyres, `tv` is the

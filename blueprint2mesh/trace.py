@@ -392,7 +392,7 @@ def build_spec(t: dict, g) -> dict:
             x = xe + f * (end - xe)
             if abs(end - xe) > 6: path.append([max(max(half(x, q) for q in (a, z, b)) + 2.6 + (t[key][4] if len(t[key]) > 4 else 0), path[-1][0] + .05), x])
         spec[name] = dict(y=[-a, -b], path=path, depth=6, mat={"c": "chrome", "p": "paint"}.get(t[key][2] if len(t[key]) > 2 else "", "bumper"))
-    zp = t.get("pf", 42); hw = 10.5 / 2; pv = t.get("pw", 26)
+    zp = t.get("pf", 42); hw = t.get("ph", 10.5) / 2; pv = t.get("pw", 26)
     ext = lambda key: t[key][3] if t.get(key) and len(t[key]) > 3 else 0      # a bumper that stands further out than drawn
     if zp: spec["front_plate"] = dict(v=pv, y=[-zp - hw, -zp + hw], x=min(float(np.min(skin["BF"][(zs > zp - 5) & (zs < zp + 5)])), *(float(np.interp(q, [z for z, _ in F], [x for _, x in F])) for q in (zp - 5, zp, zp + 5))) - (1.2 if t.get("BF") and t["BF"][1] - 5 < zp < t["BF"][0] + 5 else .8) - ext("BF") - (1.6 if any(min(z for _, z in q["p"]) < zp + 4 and max(z for _, z in q["p"]) > zp - 4 and min(v for v, _ in q["p"]) < pv for q in t.get("Go", [])) else 0))
     zp = t.get("pr", 70)
@@ -422,7 +422,7 @@ def build_spec(t: dict, g) -> dict:
         spec["roof_rail"] = dict(v=[[x0, x_1], [v(x0), v(x_1)]], h=2.4, mat=t.get("rm", "trim"), line=[[x0 - 4, -Z(x0) + 2.5]] + [[float(x), -Z(x) - 3.2] for x in n] + [[x_1 + 4, -Z(x_1) + 2.5]])
     if t.get("rp"): x, z = t["rp"]; spec["repeater"] = dict(x=[x - 2.5, x + 2.5], y=[-z - 1.4, -z + 1.4])
     ex = []
-    if t.get("sp"): ex.append(dict(name="spoiler", v=t.get("spv", .62 * W), steps=4, droop=1.5, sweep=-4, mat="paint", parent=spec.get("hatch", {}).get("name"), section=[[x, -z] for x, z in t["sp"]]))
+    if t.get("sp"): ex.append(dict(name="spoiler", v=t.get("spv", .62 * W), steps=4, droop=1.5, sweep=-4, mat=t.get("spm", "paint"), parent=spec.get("hatch", {}).get("name"), section=[[x, -z] for x, z in t["sp"]]))
     for q in t.get("ex", []): ex.append(dict(name=q["n"], v=q["v"], steps=q.get("st", 1), mat=q.get("m", "paint"), section=[[x, -z] for x, z in q["s"]]))
     spec["extrusions"] = ex
     def skin_line(q, line, bw, sg):

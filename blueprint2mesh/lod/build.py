@@ -158,6 +158,7 @@ class Vehicle:
         zone = {"front": (-20, 60), "rear": (L - 60, L + 20)}
         for i, q in enumerate(k for k in shp if k):
             p = q["p"]; a, b = zone[q["end"]]; mat = q["mat"]
+            if low and mat == "chrome" and p.area < 90: continue        # a badge has no room for its shape in the lower levels
             if p.bounds[0] < 1.: p = unary_union([p, box(-4, p.bounds[1], p.bounds[0] + .5, p.bounds[3]).intersection(poly_([(-4, y) for y in (p.bounds[1], p.bounds[3])] + [(9, p.bounds[3]), (9, p.bounds[1])]))]) if p.bounds[0] > -1 else p
             p = round_off(list(big(p).exterior.coords)[:-1], 1); C = s.pr(p, "front", a, b) - allcut
             if mat in ("grille", "trim", "slat") and not low:
@@ -167,7 +168,7 @@ class Vehicle:
                 elif k and k[0] == "v": n = int(k[1:]); w = p.bounds[2] - max(p.bounds[0], 0); fill = [box3(-20, L + 20, v - .35, v + .35, 0, 999) for v in max(p.bounds[0], 0) + np.linspace(0, w, n + 2)[1:-1]]
                 if fill: s.add(f"slats_{i}_", M3.batch_boolean(fill, m3.OpType.Add) ^ (s.pr(p, "front", a, b, -.05) - allcut) ^ s.shell(.5, 3.7), "slat", parent="body")
                 s.add(f"frame_{i}_", ((s.pr(p, "front", a, b, -.03) - s.pr(p, "front", a, b, -.75)) - allcut) ^ s.shell(-.15, 1.4), "chrome" if t.get("chrome") else "trim", parent="body") if q["end"] == "front" and p.area > 120 else None
-            else: s.add(f"grille_{i}_", s.pr(p, "front", a, b, -.05) - allcut if False else C ^ s.shell(-1.2 if low else -.5, .4), mat if mat != "slat" else "grille", parent="body")
+            else: s.add(f"grille_{i}_", s.pr(p, "front", a, b, -.05) - allcut if False else C ^ s.shell(-1.2 if low else -1. if mat == "chrome" else -.5, .4), mat if mat != "slat" else "grille", parent="body")
         # ---- hood, lid, doors
         G = .2; pan = {}
         def panel(n, cutter):
@@ -234,8 +235,11 @@ class Vehicle:
                 if not low: B -= C - s.In(1.7)
         # ---- things standing on the skin
         strip = [Polygon([(r["front"][0][0], -r["front"][0][1]), (r["rear"][0][0], -r["rear"][0][1]), (r["rear"][1][0], -r["rear"][1][1]), (r["front"][1][0], -r["front"][1][1])]).buffer(0) for r in sp.get("rub_strips", [])]
-        for i, (q, r) in enumerate(zip(strip, sp.get("rub_strips", []))):
-            for a in sp["arches"]: q = q.difference(Point(a["axle"][0], -a["axle"][1]).buffer(a["b"] + 2, quad_segs=12))
+        bands = [(q["p"], dict(out=q.get("o", 1.4), mat=q.get("m", "trim"), gap=.05)) for q in t.get("bd", [])]      # wheel-arch flares and sills in another colour, outlines from the side view
+        for i, (q, r) in enumerate([*zip(strip, sp.get("rub_strips", [])), *[(round_off(p, 0 if low else 2, 60), r) for p, r in bands]]):
+            for a in sp["arches"]: q = q.difference(Point(a["axle"][0], -a["axle"][1]).buffer(a["b"] + r.get("gap", 2), quad_segs=24 if not low else 10))
+            if "gap" not in r: q = q.difference(unary_union([poly_(p) for p, _ in bands])) if bands else q
+            if q.is_empty: continue
             o = max(r.get("out", 1.2), 1. if low else .5)
             for n, d in [*dp.items(), ("body", None)]:
                 k = q.intersection(d.buffer(-.5)) if d is not None else q.difference(unary_union([e.buffer(.5) for e in dp.values()]) if dp else Point(0, 0))
@@ -332,7 +336,7 @@ class Vehicle:
             if s.low:                                                   # the edge of a panel counts most, so that the gaps stay narrow
                 on = np.abs(f(*V.T)) < .15; cut = np.abs((K.unit(K.facen(V, T))[:, None] * K.grad(f, V)[T]).sum(2)).max(1) < .6; r = np.zeros(len(V), bool); r[np.unique(T[cut])] = True; w = np.where(on & r, 1., np.where(on, s.wskin, .06))
             kp = lambda p: p[np.abs(f(*p.T)) < (4. if s.low else 1.)]
-            m = max(int(n * grow), 24); V, T = K.reduce(V, T, m, cen, w, .25, .6) if s.max else K.best(V, T, m, cen, w, .25, kp, *(((.35, .7), (1.,)) if not s.low else ((.2, .4, .75), (.93, 1.))))
+            m = max(int(n * grow), 24); V, T = K.reduce(V, T, m, cen, w, .25, .6) if s.max else K.best(V, T, m, cen, w, .25, kp, *(((.35, .7), (1.,)) if not s.low else ((.1, .2, .4, .6, .8), (.93, 1.), .15)))
             a = f(*V.T); i = np.where(np.abs(a) < (1.5 if s.low else .6))[0]; q = V[i]
             for _ in range(2): g = np.stack([f(*(q + e).T) - f(*(q - e).T) for e in np.eye(3) * .2], 1) / .4; q = q - f(*q.T)[:, None] * g / np.maximum((g * g).sum(1), .2)[:, None]
             q = V[i] + np.clip(q - V[i], -lv["snap"], lv["snap"]); q[V[i][:, 1] == 0, 1] = 0; z = V[i][:, 2] < s.S.floor + .1; q[z, 2] = V[i][z, 2]; V = V.copy(); V[i] = q; T = K.flip(V, T, f)
@@ -343,7 +347,7 @@ class Vehicle:
                 if len(t_) < 4: break
                 V, T, cen = v, t_, c_
                 if len(T) <= 1.1 * n: break
-            if len(T) > 1.1 * n: V, T = K.reduce(V, T, n, cen, None, .4, .35)
+            if len(T) > 1.1 * n: V, T = K.best(V, T, n, cen, None, .4, lambda p: p, (.1, .2, .35, .6), (.93, 1.), .3) if s.low and d["n"].startswith("glass") else K.reduce(V, T, n, cen, None, .4, .35)
         if len(T) > 1.5 * n + 20 and not d['n'].startswith('bumper'):                                       # a shape the reduction gives back unchanged: thin it out evenly instead
             for tol in (.1, .2, .4, .7, 1.1, 1.7, 2.5) if sk else (.1, .2, .4, .6, .9):
                 v, t_, c_ = K.simple_half(d["M"], tol)

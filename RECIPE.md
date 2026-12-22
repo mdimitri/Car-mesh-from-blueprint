@@ -149,7 +149,16 @@ Look at the side, front, rear and top laid over the drawing, then at three-quart
 - Only when MAX is right are ULTRA, HIGH and MEDIUM built and looked at, side by side with MAX.
 - A fault seen on two vehicles is fixed in the program, not in the trace, and the vehicles already done are rebuilt.
 
+### Step by step, one vehicle at a time
+
+Square-on renders of all four views are laid under the lines of the drawing at 4 px per cm. Up to four rounds, and what a round corrects is decided only from the last render. Every round adds a column to the mosaic of the vehicle (drawing, start, round 1 ...), headed with the vehicle, the level and its polygons. The lower levels are built from the final trace and looked at too.
+
 ## 7. Known traps
+
+- The body width in an end view often includes flares and mirrors: take it from the top view.
+- Dark flares, sills, spoilers and badges are easily missed: look for grey areas in the drawing.
+- In the lower levels the outline of a lid or a window can lose a corner and open a wide black gap: look at the tail at an angle.
+
 - Lamps traced by habit as a box at bumper height: many hatchbacks and vans carry them up the rear pillar. Run `tools/lamps.py` for front and
   rear and look at every outline over the drawing before building.
 - A front or rear view measured off centre: lamps, grille and widths all move sideways. `tools/axis.py` finds it, `cx` corrects it.

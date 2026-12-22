@@ -32,14 +32,14 @@ def mirror(q, skin):
     """housing from the outline in the front view: y0..y1, z0..z1, depth x0..x1; `skin(x, z)` gives the half width of the body there"""
     y0, y1 = q["housing_v"]; z1, z0 = [-k for k in q["housing_y"]]; z0, z1 = min(z0, z1), max(z0, z1); x0, x1 = q["x"]; d = np.clip(x1 - x0, 9, 22); xm = (x0 + x1) / 2; x0, x1 = xm - d / 2, xm + d / 2
     P = np.array(_G); P = np.c_[y0 + (P[:, 0] - 78.6) / 21.2 * (y1 - y0), z0 + (P[:, 1] - 88) / 16 * (z1 - z0)]
-    k = 1 if q.get("round", .55) < .5 else 2; o = round_off(P, k, 200); s = .22; r = min(y1 - y0, z1 - z0); sw = lambda x, y: x - s * (y - y0) * min(1, 16 / max(y1 - y0, 1))
+    k = 1 if q.get("round", .55) < .5 else 2; o = round_off(P, k, 200) if q.get("round", .55) >= .2 else shapely.box(y0, z0, y1, z1).buffer(-1.8).buffer(1.8, quad_segs=3); s = .22; r = min(y1 - y0, z1 - z0); sw = lambda x, y: x - s * (y - y0) * min(1, 16 / max(y1 - y0, 1))
     def fld(x, y, z): xs = sw(x, y); u = np.clip((x1 - 2.5 - xs) / d, 0, None); return smax(smax(pdist(o, y, z) + .3 * r * u ** 2.2, (x0 - xs) * .8, 3.), xs - x1, 2.)
     h = .6; X, Y, Z = np.arange(x0 - 3, x1 + 12, h), np.arange(y0 - 3, y1 + 3, h), np.arange(z0 - 3, z1 + 3, h); x, y, z = np.meshgrid(X, Y, Z, indexing="ij"); B = mc(fld(x, y, z), X, Y, Z, h); dd = np.broadcast_to(pdist(o, *np.meshgrid(Y, Z, indexing="ij"))[None], x.shape); xs = sw(x, y)
     g = mc(np.maximum(dd + 1.6, np.maximum(x1 - 1.3 - xs, xs - x1 - 2)), X, Y, Z, h); gl = mc(np.maximum(dd + 1.7, np.maximum(x1 - 1.7 - xs, xs - x1 + .7)), X, Y, Z, h)
     bx, bz = q["base"][0], -q["base"][1]; bz = min(bz + 1, z0 + 4); yb = skin(bx, bz) - 2.5; a = np.array([bx, yb, bz]); b = np.array([xm + 1, y0 + 3, z0 + .28 * (z1 - z0)]); L = np.array([min(4.5, d * .4), 0, 1.7])
     c = [a + L * [i, 0, j] * [1.3, 0, 1.2] for i in (-1, 1) for j in (-1, 1)] + [b + L * [i, 0, j] for i in (-1, 1) for j in (-1, 1)]; arm = M3.hull_points(np.array(c, np.float32)); zc = z0 + .22 * (z1 - z0)
     lo = (B - g).trim_by_plane((0, 0, -1), -zc); hi = (B - g).trim_by_plane((0, 0, 1), zc)
-    return [("mirror_", lo + arm, "trim", dict(parent="door_F", fld=fld)), ("housing_mirror_", hi, "paint", dict(parent="mirror_", fld=fld)), ("glass_mirror_", gl, "mirror", dict(parent="mirror_"))]
+    return [("mirror_", lo + arm, "trim", dict(parent="door_F", fld=fld)), ("housing_mirror_", hi, "trim" if q.get("mat") == "trim" else "paint", dict(parent="mirror_", fld=fld)), ("glass_mirror_", gl, "mirror", dict(parent="mirror_"))]
 
 
 def bumper(b, sg, r=2.6):
