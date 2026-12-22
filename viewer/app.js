@@ -177,6 +177,7 @@ async function showVehicle(entry, keep = false) {
   frame(new THREE.Box3().setFromObject(root));
   if (keepCam) { camera.position.copy(keepCam.p); controls.target.copy(keepCam.t); controls.update(); }
   setupPaint(keep);
+  applyBlackBack();
   applyNormals();
   applyShading();
   applyFinish();
@@ -439,6 +440,31 @@ function applyFinish() {
 }
 const applyPaint = applyFinish;
 
+/* ---------- back faces drawn plain black (door openings, hood, trunk: no inner mesh needed) ---------- */
+const backUniform = { value: 1 };
+const SEE_THROUGH = /glass|lens|beacon|window|canopy/i;
+function applyBlackBack() {
+  const seen = new Set();
+  holder.traverse((m) => {
+    if (!m.isMesh) return;
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      if (seen.has(mat)) continue; seen.add(mat);
+      if (mat.userData.backPatched || SEE_THROUGH.test(mat.name) || mat.transparent) continue;
+      mat.userData.backPatched = true;
+      const prev = mat.onBeforeCompile;
+      mat.side = THREE.DoubleSide;
+      mat.onBeforeCompile = (sh, r) => {
+        prev?.call(mat, sh, r);
+        sh.uniforms.uBackBlack = backUniform;
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform float uBackBlack;')
+          .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  if (uBackBlack > 0.5 && !gl_FrontFacing) gl_FragColor.rgb = vec3(0.004);');
+      };
+      mat.needsUpdate = true;
+    }
+  });
+}
+
 /* ---------- smooth / flat shading ---------- */
 const SMOOTH = { flat: 0, auto: null, smooth: 60 };
 function applyNormals() {
@@ -560,6 +586,7 @@ $('quality').addEventListener('click', (e) => {
   const cur = (state.list || []).find((v) => v.id === state.current?.id);
   if (cur) showVehicle(cur, true);
 });
+$('backBtn').onclick = (e) => { backUniform.value = backUniform.value ? 0 : 1; e.target.classList.toggle('on', !!backUniform.value); };
 $('lightBtn').onclick = (e) => {
   const on = $('lightPanel').style.display !== 'block';
   $('lightPanel').style.display = on ? 'block' : 'none';
@@ -637,7 +664,7 @@ async function main() {
   let warn = '';
   if (/SwiftShader|Basic Render|llvmpipe|Software/i.test(gpu)) warn = '  ⚠ SOFTWARE rendering: turn on "Use graphics acceleration" in Chrome settings';
   else if (!/NVIDIA|GeForce|RTX|Radeon RX|Arc/i.test(gpu) && /Intel|UHD|Iris|Vega|Graphics/i.test(gpu)) warn = '  ⚠ integrated GPU: close ALL Chrome windows, then run start.bat again';
-  $('hud').textContent = 'viewer v9 · GPU: ' + gpu + warn;
+  $('hud').textContent = 'viewer v10 · GPU: ' + gpu + warn;
   let list = await loadManifest();
   $('empty').style.display = list.length ? 'none' : 'block';
   if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder', brand: 'Demo' }];
