@@ -53,6 +53,8 @@ class Surface:
     def __init__(s, t, g, simple=False):
         s.t = t; s.spec = S = build_spec(t, g); s.simple = simple; t = tidy(t); st = s.st = straighten(g, t); m = s.m = measure(st, t)
         for x0, z0, x1, z1 in t.get('top', []): k = (m['xs'] >= x0) & (m['xs'] <= x1); m['top'] = np.where(k, np.interp(m['xs'], [x0, x1], [z0, z1]), m['top'])
+        for key, line in (('nz', 'nose'), ('tz', 'tail')):                # traced end lines count here too, without handles and plates
+            if t.get(key): p = np.array(sorted([z, x] for x, z in t[key]), float); zs = m['zs']; m[line] = np.where((zs >= p[0, 0]) & (zs <= p[-1, 0]), np.interp(zs, p[:, 0], p[:, 1]), m[line])
         s.L, s.H, s.W, s.floor = t["L"], st["H"], m["W"], -S["floor"]; L, H, W = s.L, s.H, s.W; s.cab = t.get("cab")
         O = S["outline"]; s.names = {d["n"]: i for i, d in enumerate(O) if "n" in d}; C = np.array([d["c"] for d in O], float) * [1, -1]; E = np.array([d["e"] for d in O], float) * [1, -1]; s.C, s.E = C, E
         # ---- centre line: the drawn outline where it agrees with the traced one, evened out
@@ -135,7 +137,7 @@ class Surface:
             r = np.hypot(x - q["axle"][0], z + q["axle"][1]); b = q["b"]; lip = max(q["flare"], 0) * .5
             if lip: off = off - (0 if s.simple else lip) * (1 - step(r, b + 2.2, b + 5.)) * step(z, 14, 30) - (.8 if s.simple else .5) * lip * (1 - step(r, b + 4, b + 17)) * step(z, 30, 46)
         for q in s.t.get('fo', []):                                     # a fold pressed into the side: above the drawn line the panel steps in by d and comes back out over h
-            p = q['l']; k = z - np.interp(x, [a for a, _ in p], [b for _, b in p]); on = step(x, p[0][0], p[0][0] + 8) * (1 - step(x, p[-1][0] - 4, p[-1][0]))
+            p = q['l']; k = z - np.interp(x, [a for a, _ in p], [b for _, b in p]); on = step(x, p[0][0], p[0][0] + 8) * (1 - step(x, p[-1][0] - q.get('t', 4.), p[-1][0]))
             off = off + q.get('d', .9) * step(k, 0, q.get('w', 1.6)) * (1 - step(k, q.get('w', 1.6) + 1, q.get('h', 16.))) * on
         for x0, x1, p in s.t.get('tp', []):                             # the lower body draws in towards the end of the car: from x0 (nothing) to x1 (all), inset by height
             off = off + np.interp(z, [a for a, _ in p], [b for _, b in p]) * (step(x, x0, x1) if x1 > x0 else 1 - step(x, x1, x0))

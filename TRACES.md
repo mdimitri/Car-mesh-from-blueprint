@@ -36,7 +36,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `f`, `s`, `ar`, `k`, `ri`, `tw`, `col` | floor, sill, wheel arches, spokes, rim, tyre width, paint |
 | `bd` | side-view bands standing on the body, `{p: outline, o: thickness, m: material}`: dark wheel-arch flares and sills |
 | `ph`, `pw`, `spm` | plate height, plate half width, material of the roof spoiler |
-| `fo` | folds pressed into the side, `{l: path in the side view, d: depth, w: width of the step, h: height over which it fades}` |
+| `fo` | folds pressed into the side, `{l: path in the side view, d: depth, w: width of the step, h: height over which it fades, t: length over which it runs out at the rear end}` |
 | `dv` | shallow recesses with soft edges, `{v: "top" or "rear", b: [from, to, half width], d: depth, e: edge}` in the hood or the tail |
 | `tp` | lower body drawing in towards an end, `[x where it starts, x where it is complete, [[z, inset], ...]]` |
 | `lp`, `lb`, `lx` | edge of the tail lid in the rear view as traced `[[v, z], ...]`; square lid `[half width, z0, z1]`; x of its upper edge |
@@ -56,6 +56,10 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `wh_e` | star in a ring on the hub cap, outer radius (MAX and ULTRA) |
 | `cup` | hollows behind the door handles, `[[x0, x1, z0, z1], ..]` in the side view (MAX and ULTRA) |
 | `nl`, `tl` | nose and tail below the bumper in the side view, `[[x, z], ..]` from the floor upwards |
+| `wr` | corner radius of windscreen and rear window, `[front, rear]`; the traced windscreen is then used exactly as drawn |
+| `nocowl` | 1 = no dark strip between hood and windscreen |
+| `em` | points of the roof edge between its front and rear end, `[[x, z], ..]` in the side view |
+| `lines`: `z0` | lowest height for a strip drawn in the top view |
 | `gr` with `{t:[x0,x1,v0,v1]}`, `bd` with `whole`, `tu` with `e` | roof window drawn from above; gutter in one piece over the doors; tube with rounded ends |
 
 ## Trucks

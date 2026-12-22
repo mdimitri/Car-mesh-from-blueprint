@@ -124,11 +124,15 @@ class Vehicle:
         return big(out(big(p), 3. if s.beyond(p, q, fr) > .42 else 30)), big(out(big(q), -30 if fr else 30))      # a lamp drawn clear of the corner keeps its outer edge
     def lamp_cut(s, q, g=0.):
         fr = q["end"] == "front"; L = s.xe; reach = 75 if fr else 70; p = round_off(list(q["p"].exterior.coords)[:-1], 0 if q["round"] else 1) if not q.get("rd") else q["p"]
+        if s.low and s.disc(q): (x0, y0, x1, y1) = q["p"].bounds; A = shapely.affinity; p = A.scale(A.rotate(Point(0, 0).buffer(1, quad_segs=2 if s.outl > .5 else 3), 22.5 if s.outl > .5 else 15), (x1 - x0) / 1.92, (y1 - y0) / 1.92, origin=(0, 0)); p = A.translate(p, (x0 + x1) / 2, (y0 + y1) / 2)
         c = s.pr(p, "front", -20 if fr else L - reach, reach if fr else L + 20, g)
         c = c ^ s.pr(round_off(list(q["s"].exterior.coords)[:-1], 1), "side", .25 * s.S.W, 200, g) if q["s"] is not None else c
         for b in q.get("no", []): c -= b
         if q.get("xl"): c = c ^ box3(-60, q["xl"] + g, -9, 300, 0, 400) if fr else c ^ box3(q["xl"] - g, L + 60, -9, 300, 0, 400)
         return c
+    def disc(s, q):
+        """a round lamp; at the lower levels it becomes an even polygon"""
+        x0, y0, x1, y1 = q["p"].bounds; w, h = x1 - x0, y1 - y0; return q["s"] is None and x0 > 0 and abs(w - h) < .12 * w and abs(q["p"].area / (w * h) - np.pi / 4) < .035
     def islands(s, q):
         """small patches a lamp leaves elsewhere on the skin, where its two outlines meet by chance"""
         d = (s.lamp_cut(q) ^ s.shell(-.3, 2.)).trim_by_plane((0, 1, 0), 0).decompose(); v = [k.volume() for k in d]; q["no"] = []
@@ -148,6 +152,7 @@ class Vehicle:
         lay = (lambda a, b, c, d: s.shell(c, d)) if low else (lambda a, b, c, d: s.shell(a, b)); pock = s.In(3.5); deep = s.In(4.4); deeper = s.In(5.2); s.dark = []; s.LP = Ls = s.lamps(); cuts = []
         # ---- lamps
         for i, q in enumerate(Ls):
+            n0 = len(s.P)
             s.islands(q); C = s.lamp_cut(q); q["C"] = C; cuts.append(s.lamp_cut(q, .25)); fr = q["end"] == "front"; n = {"light_head": "F", "light_tail": "R"}.get(q["tag"], q["tag"][6:]) + (str(i) if any(k["tag"] == q["tag"] for k in Ls[:i]) else "")
             inner = s.lamp_cut(q, -.9 if q["p"].area > 60 else -.5); s.add("cover_" + n + "_", s.lamp_cut(q, -.12) ^ lay(.1, .5, -2.5, -2.05), "lens", parent="body"); s.add("cluster_" + n + "_", s.lamp_cut(q, -.2) ^ lay(2.7, 3.4, -.35, .5), "trim" if fr else "reflector", parent="body")
             if not low and fr: s.add("reflector_" + n + "_", inner ^ s.shell(1.85, 2.6), "reflector", parent="body")
@@ -164,6 +169,8 @@ class Vehicle:
             if q["mat"] == "reverse_lens": nm = f"reverse_lamp_{i}_"
             elif any(d["n"] == nm for d in s.P): nm = tag + f"{i}_"
             s.add(nm, rest ^ body, q["mat"], light=1)
+            if low and s.disc(q):
+                for d in s.P[n0:]: d["disc"] = 1
             if not low:
                 B -= C - pock
                 for v, y, r, *k in q["spots"]:                         # round reflectors as drawn: a flat bright ring under the glass
@@ -243,17 +250,17 @@ class Vehicle:
             if outl > .5 and len(sp.get("side_glass", [])) + len(t.get("gr", [])) > 5: return      # a bus with many windows: at the lowest level the panes lie on a closed skin
             if host in pan: pan[host] = pan[host] - c
             else: B = B - c
-        def end_pane(zt, zb, ht, hb, xa, xb, drop=(1.5, 1.5)): p = [(-9, zb), *[(hb * k, zb - drop[1] * k * k) for k in (0, .25, .5, .75)], (hb, zb - drop[1]), (ht, zt - drop[0]), *[(ht * k, zt - drop[0] * k * k) for k in (.75, .5, .25, 0)], (-9, zt)]; q = big(poly_(p).buffer(-3.2).buffer(3.2, quad_segs=5)); q = unary_union([q, box(-9, q.bounds[1] + .01, 6, q.bounds[3] - .01).intersection(poly_(p))]); return lambda g: s.pr(big(q), "front", xa, xb, g)
+        def end_pane(zt, zb, ht, hb, xa, xb, drop=(1.5, 1.5), rad=3.2): p = [(-9, zb), *[(hb * k, zb - drop[1] * k * k) for k in (0, .25, .5, .75)], (hb, zb - drop[1]), (ht, zt - drop[0]), *[(ht * k, zt - drop[0] * k * k) for k in (.75, .5, .25, 0)], (-9, zt)]; p = [*p, (-40, zt), (-40, zb)] if rad > 6 else p; q = big(poly_(p).buffer(-rad).buffer(rad, quad_segs=5 if rad < 5 or low else 9)); q = unary_union([q, box(-9, q.bounds[1] + .01, 6, q.bounds[3] - .01).intersection(poly_(p))]); return lambda g: s.pr(big(q), "front", xa, xb, g)
         zt = -ws["top"]; zc = -xc["c"][1] + .6; zb = zc if -9 < -ws["bottom"] - zc < (11 if "hood_rear" in at else 9) else -ws["bottom"]; dr = float(np.clip(zb + xc["e"][1] - 3.5, .5, 9)); ln = cen("cowl", "roof_front"); ze = [-e[1] for _, e in ln]; xe_ = [e[0] for _, e in ln]; hw = lambda z: s.half(np.interp(z, ze, xe_), z) if ze[-1] > ze[0] else W * .75
         top_h, bot_h = hw(zt) - max(ws["inset"][0], 3.5) * .75, hw(zb - dr) - max(ws["inset"][1], 3.5) * .75; s.WS = None; zb_w = zb
         if t.get("wx"): dr = max(.5, t["wx"] if t["wx"] > 1 else 0); top_h, bot_h = t["ws"][:2]  ; zb = zb_w = -ws["bottom"]                    # the traced half widths and heights as they are
         if zt - zb > 8 and not t.get("nows"):
-            xb = max(at["roof_front"]["c"][0], at["roof_front"]["e"][0]) + 25; s.WS = end_pane(zt, zb, top_h, bot_h, xc["c"][0] - 40, xb, (1.5, dr)); rf = at["roof_front"]["c"]
-            if "hood_rear" in at and xc["c"][1] - rf[1] < 2.2 * (rf[0] - xc["c"][0]):      # a sloping windscreen starts at the line drawn from above
-                w0 = end_pane(zt, zb, top_h, bot_h + 1., xc["c"][0] - 40, xb, (1.5, dr + 14)); cl = curve(xc["c"][0], xc["e"][0], hwc, .8); cl = poly_([*cl, (cl[-1][0], W + 40), (L, W + 40), (L, -9), (cl[0][0], -9)]); s.WS = lambda g: w0(g) ^ s.pr(cl, "top", 0, H + 60, g); zb_w = zb + 25
+            xb = max(at["roof_front"]["c"][0], at["roof_front"]["e"][0]) + 25; wr = t.get("wr", (3.2, 3.2)); s.WS = end_pane(zt, zb, top_h, bot_h, xc["c"][0] - 40, xb, (1.5, dr), wr[0]); rf = at["roof_front"]["c"]
+            if "hood_rear" in at and not t.get("wr") and xc["c"][1] - rf[1] < 2.2 * (rf[0] - xc["c"][0]):      # a sloping windscreen starts at the line drawn from above
+                w0 = end_pane(zt, zb, top_h, bot_h + 1., xc["c"][0] - 40, xb, (1.5, dr + 14), wr[0]); cl = curve(xc["c"][0], xc["e"][0], hwc, .8); cl = poly_([*cl, (cl[-1][0], W + 40), (L, W + 40), (L, -9), (cl[0][0], -9)]); s.WS = lambda g: w0(g) ^ s.pr(cl, "top", 0, H + 60, g); zb_w = zb + 25
             if t.get("wp"): w1 = s.WS; s.WS = lambda g: w1(g) - box3(-99, 999, -9, t["wp"] - g, 0, 999)      # a post in the middle
             pane(None, s.WS, "windscreen", 1.3)
-        if rg: n = hat["name"] if hat else None; zt, zb = -rg["top"], -rg["bottom"]; rl = cen("roof_rear", "glass_base" if "glass_base" in at else "tail_top"); re_ = sorted((-e[1], s.half(e[0], -e[1])) for _, e in rl); rw = lambda z: float(np.interp(z, *zip(*re_))) - (4.5 if low else 3.); rg = dict(rg, half=[min(rg["half"][0], rw(zt)), min(rg["half"][1], rw(zb))]); pane(n if n == "hatch" else None, end_pane(zt, zb, rg["half"][0], rg["half"][1], at["roof_rear"]["c"][0] - 25, L + 30), "rear", t.get("rsl", 1.1))
+        if rg: n = hat["name"] if hat else None; zt, zb = -rg["top"], -rg["bottom"]; rl = cen("roof_rear", "glass_base" if "glass_base" in at else "tail_top"); re_ = sorted((-e[1], s.half(e[0], -e[1])) for _, e in rl); rw = lambda z: float(np.interp(z, *zip(*re_))) - (4.5 if low else 3.); rg = dict(rg, half=[min(rg["half"][0], rw(zt)), min(rg["half"][1], rw(zb))]); pane(n if n == "hatch" else None, end_pane(zt, zb, rg["half"][0], rg["half"][1], at["roof_rear"]["c"][0] - 25, L + 30, rad=t.get("wr", (3.2, 3.2))[1]), "rear", t.get("rsl", 1.1))
         for i, q in enumerate(sp.get("side_glass", [])):
             p = poly_([(x, -y) for x, y in q["outline"]]); p = big(p.buffer(-1.6).buffer(1.6, quad_segs=4)) if p.area > 150 else p; host = next((n for n, d in dp.items() if n in pan and d.intersection(p).area > .6 * p.area), None); nm = {0: "F", 1: "R", 2: "Q"}.get(i, f"Q{i}")
             if host: p = big(p.intersection(dp[host].buffer(-1.6)))
@@ -264,7 +271,7 @@ class Vehicle:
             if isinstance(q, dict): x0, x1, v0, v1 = q["t"]; r_ = q.get("r", 4.5); p = box(x0, v0, x1, v1).buffer(-r_).buffer(r_, quad_segs=3 if low else 6); pane(None, lambda g: s.pr(p, "top", .6 * H, H + 40, g), f"roof{i}"); continue      # drawn from above
             p = big(poly_(q).buffer(-1.4).buffer(1.4, quad_segs=3)); pane(None, lambda g: s.pr(p, "side", .3 * W, 250, g), f"roof{i}")
         # ---- strip between hood and windscreen
-        if s.WS and hd and "hood_rear" in at and not s.S.cab:
+        if s.WS and hd and "hood_rear" in at and not s.S.cab and not t.get("nocowl"):
             zz = zb_w; q = poly_([*curve(xc["c"][0], xc["e"][0], hwc, -3.2), *curve(xc["c"][0] + (1.5 if zb_w > zb else 14), xc["e"][0] + (1.5 if zb_w > zb else 10), hwc)[::-1]]).intersection(box(-99, 0, 9999, max(bot_h, 20))); q = unary_union([q, box(q.bounds[0] + .2, -4, q.bounds[0] + 6, .1)]); C = (s.pr(q, "top", 0, zz + 8) - s.WS(-.3)) ^ box3(-99, 9999, -4, 200, 0, zz + 1.5)
             if (C ^ s.shell(0, 1)).volume() > 40:
                 s.add("cowl", (s.pr(q, "top", 0, zz + 8, -.1) - s.WS(.1)) ^ box3(-99, 9999, -4, 200, 0, zz + 1.3) ^ s.shell(-.9 if low else .25, 1.6), "trim", parent="body")
@@ -275,8 +282,8 @@ class Vehicle:
             v = q.get("v", "front"); p = [tuple(k) for k in q["l"]]; p = LineString(p) if low or len(p) < 3 else round_line(p)
             if q.get("lod") == ("hi" if low else "lo"): continue
             if low and q["w"] < 1.5 or outl > .5 and p.coords[0] == p.coords[-1] and Polygon(p).area < 450: continue      # no rings round the lamps at the lowest level
-            C = s.pr(p.buffer(q["w"] / 2, cap_style="flat" if p.coords[0] != p.coords[-1] else "round", quad_segs=2 if low else 4), v if v in ("side", "top") else "front", *{"front": zone["front"], "rear": zone["rear"], "side": (.3 * W, 250), "top": (.6 * H, H + 40)}[v]); o = q.get("o", .7)
-            s.add(f"line_{i}_", C ^ s.shell(-max(o, 1. if low else 0), .25), q.get("m", "chrome"), parent=q.get("on", "body"))
+            C = s.pr(p.buffer(q["w"] / 2, cap_style="flat" if p.coords[0] != p.coords[-1] else "round", quad_segs=2 if low else 4), v if v in ("side", "top") else "front", *{"front": zone["front"], "rear": zone["rear"], "side": (.3 * W, 250), "top": (q.get("z0", .6 * H), H + 40)}[v]); o = q.get("o", .7)
+            s.add(f"line_{i}_", C ^ s.shell(-max(o, 1. if low else 0), .25), q.get("m", "chrome"), parent=q.get("on", "body"), long=not low and p.coords[0] == p.coords[-1] and Polygon(p).area > 120)
         holes = [s.pr(q["p"], "front", *zone[q["end"]]) for q in shp if q and q["mat"] in ("grille", "slat")]; low_cut = low_cut + M3.batch_boolean(holes, m3.OpType.Add) if holes else low_cut      # what is cut out of the body is cut out of its covers too
         bands = [(q["p"], dict(out=q.get("o", 1.4), mat=q.get("m", "trim"), gap=.05, v=q.get("v"), whole=q.get("whole"))) for q in t.get("bd", [])]      # wheel-arch flares and sills in another colour, outlines from the side view
         for i, (q, r) in enumerate([*zip(strip, sp.get("rub_strips", [])), *[(round_off(p, 0 if low else 2, 60), r) for p, r in bands]]):
@@ -436,6 +443,7 @@ class Vehicle:
     CAP = dict(cover=20, cluster=22, reflector=14, light=14, reverse=10, seal=0, glass_mirror=12, glass_windscreen=100, glass_rear=70, glass=20, slats=0, frame=0, grille=22, cowl=26, rub=14, flare=30, roof=30, handle=12, mirror=20, housing=34, bumper=70, plate=8)
     def budget(s, d, lv, name):
         """most triangles (one half) for a part that is not painted skin"""
+        if d.get("disc") and name in ("medium", "high"): return 30 if name == "medium" else 46      # an even polygon needs all its corners
         n = d["n"]; k = n if n.startswith(("glass_windscreen", "glass_rear", "glass_mirror")) else n.split("_")[0]; k = k.rstrip("_"); c = s.CAP.get(k, 20)
         if name == "medium": return c or 12
         if name == "high": return (int(c * (1.9 if k in ("cover", "cluster", "light", "reverse", "housing", "mirror", "bumper") else 1.4)) or 20)

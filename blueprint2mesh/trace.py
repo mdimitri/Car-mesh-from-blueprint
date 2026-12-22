@@ -237,6 +237,7 @@ def build_spec(t: dict, g) -> dict:
             for i in range(1, q):
                 f = i / q; cx = c0[0] + f * (c[0] - c0[0]); zc = c0[1] + f * (c[1] - c0[1]); dz = 0 if Cz[k] is not None else T(cx) - zc
                 ex = e0[0] + f * (e[0] - e0[0]); ez = e0[1] + f * (e[1] - e0[1]); ez = ez if t.get("er") else ez + dz * (.9 if n != "roof_front" else .8) if t.get("noT") or cab or t.get("soft") and n != "tail_top" else min(ez + dz * (.9 if n != "roof_front" else .8), max(T(ex) - (2.5 if n == "roof_rear" else .8), ez - 4))
+                if n == "roof_rear" and t.get("em"): ez = float(np.interp(ex, *zip(e0, *t["em"], e)))      # edge of the roof with traced points between front and rear
                 add((ex, ez), (cx, zc + dz), "hood_rear" if n == "cowl" and i == q - 1 else None)
         add(e, c, n); prev = (e, c)
     if "lip" in t and prev is not None:                               # the tail starts right under the edge of the lid
@@ -252,7 +253,7 @@ def build_spec(t: dict, g) -> dict:
         if t.get(key):
             q = t[key]; fr = key == "nl"; keep = [d for d in o if not ((d["c"][0] < x1) if fr else (d["c"][0] > x2) and o.index(d) > len(o) / 2) or -d["c"][1] > q[-1][1] + 1.5]; o, rest = [], keep
             for x, z in q: add(((min if fr else max)(x + b, lim), z), (x, z))
-            o[0]["n"] = "nose_bottom" if fr else "rear_bottom"; new = o; o = new + rest if fr else rest + new[::-1]
+            o[0]["n"] = "nose_bottom" if fr else "rear_bottom"; new = o; b_ = "grille_bottom" if fr else "tail_bottom"; new[-1].update({} if any(d.get("n") == b_ for d in rest) else {"n": b_}); o = new + rest if fr else rest + new[::-1]
     P = {d["n"]: d for d in o if "n" in d}; mid = (x1 + x2) / 2
     if "grille_bottom" not in P: raise ValueError("the nose is too low: check E, C and nz")
     def clear(q):

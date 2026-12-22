@@ -19,9 +19,18 @@ def loops(M, f):
             while nx.get(p[-1]):
                 p.append(nx[p[-1]].pop())
                 if p[-1] == s: break
-            c = p[-1] == s; P = V[p[:-1] if c else p]
+            c = p[-1] == s; P = despur(V[p[:-1] if c else p])
             if np.linalg.norm(np.diff(P, axis=0), axis=1).sum() > 25: out.append((P, c))
     return out
+
+
+def despur(P):
+    """leave out points where the edge runs out and straight back on itself"""
+    while len(P) > 4:
+        a, b = P[1:-1] - P[:-2], P[2:] - P[1:-1]; k = (a * b).sum(1) < -.5 * np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1)
+        if not k.any(): break
+        P = np.delete(P, 1 + int(k.argmax()), 0)
+    return P
 
 
 def thin(P, tol):
