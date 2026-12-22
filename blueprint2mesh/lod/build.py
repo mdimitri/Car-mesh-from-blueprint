@@ -633,10 +633,11 @@ def finish(parts, extra_names=()):
 def build(t, g, levels=("max", "ultra", "high", "medium")):
     """level -> (parts, names of parts that are not closed); also the paint of the car"""
     out = {}; ex = None
-    for pair, low in ((("max", "ultra"), False), (("high", "medium"), True)):
+    fine_dv = any(q.get("lod") == "max" for q in t.get("dv") or []); lean = {**t, "dv": [q for q in t.get("dv") or [] if q.get("lod") != "max"]} if fine_dv else t      # folds only MAX has the triangles for
+    for pair, low in ((("max",), False), (("ultra",), False), (("high", "medium"), True)) if fine_dv else ((("max", "ultra"), False), (("high", "medium"), True)):
         todo = [l for l in pair if l in levels]
         if not todo: continue
-        v = Vehicle(t, g, low)
+        v = Vehicle(t if "max" in pair else lean, g, low)
         ex = extras(coarse(v.spec) if low else v.spec, v.S)
         fine = tuple(q["n"] for q in t.get("tu") or [] if q.get("lod") == "high") or ("-",)
         for l in todo:

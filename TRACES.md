@@ -39,7 +39,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `bd` | side-view bands standing on the body, `{p: outline, o: thickness, m: material}`: dark wheel-arch flares and sills |
 | `ph`, `pw`, `spm` | plate height, plate half width, material of the roof spoiler |
 | `fo` | folds pressed into the side, `{l: path in the side view, d: depth, w: width of the step, h: height over which it fades, t: length over which it runs out at the rear end}` |
-| `dv` | shallow recesses with soft edges, `{v: "top" or "rear", b: [from, to, half width], d: depth, e: edge}` in the hood or the tail |
+| `dv` | shallow recesses with soft edges, `{v: "top" or "rear", b: [from, to, half width], d: depth, e: edge}` in the hood or the tail; `lod` `max` keeps a fine one out of the lower levels |
 | `tp` | lower body drawing in towards an end, `[x where it starts, x where it is complete, [[z, inset], ...]]` |
 | `lp`, `lb`, `lx` | edge of the tail lid in the rear view as traced `[[v, z], ...]`; square lid `[half width, z0, z1]`; x of its upper edge |
 | `lines` | thin parts lying on the skin: path `l` in view `v`, width `w`, thickness `o`, material `m`, panel `on`, `lod` `hi` or `lo` |
