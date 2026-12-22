@@ -7,6 +7,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 |---|---|
 | `L`, `nose`, `swap`, `box` | real length, nose left/right, front/rear swapped, view boxes `[x, y, w, h]` in pixels of the 1024-wide sheet |
 | `wh`, `r`, `gd`, `kf`, `cx`, `fb` | corrections: wheels `[x, radius]`, tyre radius, ground line, scale and centre of the end views |
+| `rot` | views of a crooked scan to turn level before measuring, `[[x, y, w, h, degrees clockwise], ...]` in sheet pixels |
 | `vt` | top view drawn upright: `[x, y, w, h]` in sheet pixels, nose up; a fifth value 1 means nose down |
 | `E`, `C` | where the side turns into hood, glass and roof (hood front, cowl, roof front, roof rear, glass base on sedans, tail top); x of the same points on the centre line |
 | `top`, `nz`, `tz`, `w`, `p`, `W` | corrections of roof line, nose, tail, half width by height, half width by length, full width |
@@ -63,7 +64,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `lines`: `z0` | lowest height for a strip drawn in the top view |
 | `wc` | lower edge of the windscreen as drawn from above, `[[x, v], ..]` from the centre line outwards |
 | `wh_b` | hub standing out of the wheel: `hub` outline `[[radius, distance from the middle of the tyre], ..]`, `nuts` `[count, circle, radius, from, to]` |
-| `so` | flat-sided pieces standing on their own (load bed, mudguards, square bumper, lamps in them): name `n`, material `m`, and the outlines they fill, `side` (with `y` range), `front`, `top`, `box` `[x0, x1, v0, v1, z0, z1]`; `rev` turns an outline round axis `ax` at `at`; `hull` wraps blocks, `add` and `no` join and cut blocks, `skin` ends the piece this far outside the body; `lod` `hi` (MAX, ULTRA), `high` (down to HIGH), `lo` |
+| `so` | flat-sided pieces standing on their own (load bed, mudguards, square bumper, lamps in them): name `n`, material `m`, and the outlines they fill, `side` (with `y` range), `front`, `top`, `box` `[x0, x1, v0, v1, z0, z1]`; `rev` turns an outline round axis `ax` at `at`; `hull` wraps blocks, `add` and `no` join and cut blocks, `skin` ends the piece this far outside the body; `lod` `hi` (MAX, ULTRA), `high` (down to HIGH), `lo` (HIGH and MEDIUM), `low` (MEDIUM only) |
 | `gr` with `{t:[x0,x1,v0,v1]}`, `bd` with `whole`, `tu` with `e` | roof window drawn from above; gutter in one piece over the doors; tube with rounded ends |
 
 ## Trucks

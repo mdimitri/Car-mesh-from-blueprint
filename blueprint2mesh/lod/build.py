@@ -154,7 +154,7 @@ class Vehicle:
         for i, q in enumerate(Ls):
             n0 = len(s.P)
             s.islands(q); C = s.lamp_cut(q); q["C"] = C; cuts.append(s.lamp_cut(q, .25)); fr = q["end"] == "front"; n = {"light_head": "F", "light_tail": "R"}.get(q["tag"], q["tag"][6:]) + (str(i) if any(k["tag"] == q["tag"] for k in Ls[:i]) else "")
-            inner = s.lamp_cut(q, -.9 if q["p"].area > 60 else -.5); s.add("cover_" + n + "_", s.lamp_cut(q, -.12) ^ lay(.1, .5, -2.5, -2.05), "lens", parent="body"); s.add("cluster_" + n + "_", s.lamp_cut(q, -.2) ^ lay(2.7, 3.4, -.35, .5), "trim" if fr else "reflector", parent="body")
+            inner = s.lamp_cut(q, -.5); s.add("cover_" + n + "_", s.lamp_cut(q, -.12) ^ lay(.1, .5, -2.5, -2.05), "lens", parent="body"); s.add("cluster_" + n + "_", s.lamp_cut(q, -.2) ^ lay(2.7, 3.4, -.35, .5), "trim" if fr else "reflector", parent="body")
             if not low and fr: s.add("reflector_" + n + "_", inner ^ s.shell(1.85, 2.6), "reflector", parent="body")
             rest = inner; body = lay(1., 1.7, -1.95, -.1)
             for c in sorted(q["cells"], key=lambda c: -9999 if c["where"] == "corner" else 0 if c["where"] in ("outer", "between") else -c["at"] if c["where"] == "below" else c["at"]):   # from the ends of the lamp inwards
@@ -348,7 +348,7 @@ class Vehicle:
             x0, x1, z = sp["soft"]; R = box3(x0, x1, -9, 400, -z, 999); s.add("soft_top", B ^ R, "skin", parent="body"); B -= box3(x0 - .25, x1 + .25, -9, 400, -z - .25, 999)
         s.add("body", s.bed(B), "body"); s.pan = pan
         for q in t.get("so", []):                                       # flat-sided pieces standing on their own: load beds, mudguards, square bumpers, lamps in them
-            if q.get("lod") == ("hi" if low else "lo") or q.get("lod") == "high" and outl > .5: continue      # `high`: down to HIGH only
+            if q.get("lod") == ("hi" if low else "lo") or q.get("lod") == "high" and outl > .5 or q.get("lod") == "low" and outl <= .5: continue      # `high`: down to HIGH only, `low`: MEDIUM only
             M = s.solid(q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), crease=True, solid=1, mid=q.get("mid", 1), **({"light": 1} if q["n"].startswith("light_") else {}), **({"kind": "plate", "end": q["end"]} if q["n"].startswith("plate") else {}))
         mi = sp.get("mirror")
         if mi:

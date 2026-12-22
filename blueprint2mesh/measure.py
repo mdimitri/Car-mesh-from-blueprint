@@ -64,8 +64,18 @@ def _tyres(g, v, right):
     v.wheels = [(a, b, r + d) for a, b, r in v.wheels]; v.ground = max(v.ground, max(b + r for _, b, r in v.wheels)) if d else v.ground
 
 
+def level(g, rot):
+    """Turns parts of a crooked scan level: each entry is [x, y, w, h, degrees clockwise] in pixels of the 1024-wide sheet."""
+    out = g.copy()
+    for x, y, w, h, a in rot:
+        x, y, w, h = map(int, (x, y, w, h)); M = cv2.getRotationMatrix2D((w / 2, h / 2), -a, 1)
+        out[y:y + h, x:x + w] = cv2.warpAffine(g[y:y + h, x:x + w], M, (w, h), flags=cv2.INTER_CUBIC, borderValue=255)
+    return out
+
+
 def straighten(g, t):
     """Returns {role: (image, mask, geometry)}; geometry maps cm to sheet pixels for overlays."""
+    if t.get("rot"): g = level(g, t["rot"])
     if t.get("vt"):                                                   # top view drawn upright, nose up (nose down with a fifth value): turn it and put it under the sheet
         x, y, w, h = t["vt"][:4]; q = np.rot90(g[y:y + h, x:x + w], -1 if t["vt"][4:] else 1); q = q if t.get("nose", "L") == "L" else q[:, ::-1]
         n = np.full((g.shape[0] + w + 20, max(g.shape[1], h)), 255, g.dtype); n[:g.shape[0], :g.shape[1]] = g; n[g.shape[0] + 10:g.shape[0] + 10 + w, :h] = q
