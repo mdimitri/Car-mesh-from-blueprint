@@ -18,6 +18,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `HL` | shut line of the hood in the front view: `[z of the front edge, [[v, z], ...]]`, from the lamp up to the windscreen |
 | `TL` | lower corner of the tailgate: `[v under the lamp, v at the lower edge, z under the lamp]` |
 | `Hr`, `Rr` | round lamps drawn inside it, `[v, z, radius]`, with `"t"` for a turn signal; without them the reflectors take the shape of the glass |
+| `asd` | 1 = lamps that run round the corner end exactly where the side view draws them, without the automatic reach |
 | `soft`, `sm`, `chk` | folding top; even roof curve; ignore frames and aerials above the roof |
 | `ht`, `rt`, `rr` | the turn or reverse cell inside a lamp: `["outer", v]`, `["above", z]`, `["below", z]` |
 | `rb` | pale band across a tail lamp, `[z0, z1]` |

@@ -120,7 +120,7 @@ class Vehicle:
         a, b = p.bounds, q.bounds; k = (a[3] - a[1]) / max(b[3] - b[1], .1)
         if .6 < k < 1.7: q = shapely.affinity.translate(shapely.affinity.scale(q, 1, k), 0, (a[1] + a[3] - b[1] - b[3]) / 2)     # a lamp has the same height in both views
         out = lambda g, d: unary_union([g, *[poly_([u, v, (v[0] + d, v[1]), (u[0] + d, u[1])]) for u, v in zip(g.exterior.coords[:-1], g.exterior.coords[1:]) if abs(u[1] - v[1]) > .05]])
-        q = s.reach_in(p, q, fr)
+        if not s.t.get("asd"): q = s.reach_in(p, q, fr)             # asd: the lamp ends exactly where the side view draws it
         return big(out(big(p), 3. if s.beyond(p, q, fr) > .42 else 30)), big(out(big(q), -30 if fr else 30))      # a lamp drawn clear of the corner keeps its outer edge
     def lamp_cut(s, q, g=0.):
         fr = q["end"] == "front"; L = s.xe; reach = 75 if fr else 70; p = round_off(list(q["p"].exterior.coords)[:-1], 0 if q["round"] else 1) if not q.get("rd") else q["p"]
