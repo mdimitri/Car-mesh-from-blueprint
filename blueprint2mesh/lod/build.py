@@ -305,8 +305,11 @@ class Vehicle:
         if sf: m[O & (C[:, 0] > sf[0]) & (C[:, 0] < sf[1]) & (C[:, 2] > -sf[2])] = "soft"
         if body:
             if s.max: m[~O & (f > -.7) & (C[:, 2] > s.S.floor + 1.5) & (n[:, 2] > -.5)] = "paint"
-            for e, p in s.dark: k = ~O & ((C[:, 0] < 60) if e == "front" else (C[:, 0] > s.xe - 60)); k[k] = shapely.contains_xy(p, C[k][:, 1], C[k][:, 2]); m[k] = "grille"
             if s.spec.get("bed") and hasattr(s, "bedbox"): a, b, h, z = s.bedbox; m[(C[:, 0] > a + .3) & (C[:, 0] < b - .3) & (C[:, 1] < h - .3) & (C[:, 2] > z + .3) & (f < -4)] = "trim"; m[(C[:, 0] > a - .5) & (C[:, 0] < b + .5) & (C[:, 1] < h + .5) & (C[:, 2] > z - .5) & (np.abs(n[:, 2]) < .3) | (np.abs(C[:, 2] - z) < .3) & (C[:, 1] < h + .5) & (C[:, 0] > a) & (C[:, 0] < b)] = "trim"
+        for e, p in s.dark:                                             # the floor of an opening, also of one that lies in the hood or lid
+            k = ~O & ((C[:, 0] < 60) if e == "front" else (C[:, 0] > s.xe - 60))
+            if not body: k &= (f > -4.) & ((n * K.grad(s.f, C)).sum(1) > -.2)
+            k[k] = shapely.contains_xy(p, C[k][:, 1], C[k][:, 2]); m[k] = "grille"
         return m.tolist()
 
     # ------------------------------------------------ triangles

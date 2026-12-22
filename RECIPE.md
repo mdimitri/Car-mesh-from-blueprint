@@ -167,3 +167,12 @@ Look at the side, front, rear and top laid over the drawing, then at three-quart
 - **Windscreen top.** The pane ends where the roof line bends. A pane traced past the bend gives a dark band on the roof.
 - **Spare wheel.** Its sideways position is signed in the rear view. Check it against the rear drawing, not by habit.
 - **Height scale.** Overlay the roof before anything else: a side frame that misses the roof leaves the roof open and shifts every height.
+- **Level bonnet.** The front shut line must lie on the nose, clearly below the bonnet. When it is set at the height of a nearly level bonnet it skims the surface and tears holes in the panel (`HL` sets the line). A bonnet or lid in more than one piece, without a pane or lamp that splits it, is torn.
+- **Openings in a panel.** A grille or dark field that lies in the bonnet or lid needs its dark floor just like one in the body. Look straight at every opening: it must be closed behind.
+- **Sunken bumper.** Where the body bulges past the bumper, the bumper disappears in the middle or gets thin. Measure how much of it is hidden (at most 12 %) and move it outwards by 2 to 4 cm.
+- **Base of the windscreen.** The pane starts at the rear edge of the bonnet. A body-coloured crescent between the two means that the traced lower edge is too high.
+- **Missing end view.** Without a rear view the plan from above can pinch the tail. Take the width from the front view and compare the corners with a similar car.
+- **Load bed.** Keep the wheel boxes, otherwise the tops of the tyres show through the bed.
+- **Open cars.** Behind the windscreen only its pillars and header remain; no body may be left between them.
+- **Louvres.** They stand 0.5 cm proud of the skin and follow its slope; at the same height as the skin they vanish.
+- **One grille or two.** A badge in the middle of a grille does not split it. Look at the frame line in the front view.
