@@ -1,0 +1,433 @@
+"""Any vehicle, four levels of detail, from its trace and drawing (see RECIPE.md).
+
+python -m blueprint2mesh.lod.build traces.json <drawings folder> <output folder> name [name ...] [max ultra high medium]"""
+from __future__ import annotations
+import re, sys, time
+import numpy as np, manifold3d as m3, shapely
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.geometry.polygon import orient
+from shapely.ops import unary_union
+from ..cage import Part, check, light_info
+from ..gltf import write_glb
+from . import mesh as K
+from .bits import bar, bumper, mirror, round_off, wheel
+from .solid import Solids
+from .surface import Surface, big, step
+M3 = m3.Manifold
+LEVELS = dict(max=dict(outl=.03, tol=.035, ang=(8, 6, 5), total=49000, wheel=2750, seg=44, snap=.25, near=.5), ultra=dict(outl=.22, tol=.05, ang=(9,), total=19600, wheel=850, seg=24, snap=.25, near=1.),
+              high=dict(outl=.35, tol=.03, ang=(16,), total=10350, wheel=0, seg=16, snap=.5, near=3.), medium=dict(outl=.8, tol=.08, ang=(), total=4900, wheel=0, seg=14, snap=1.6, near=3.))
+AX = {"side": [[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0]], "front": [[0, 0, 1, 0], [1, 0, 0, 0], [0, 1, 0, 0]], "top": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]}
+SKIN = ("body", "hood", "hatch", "trunk", "door_F", "door_R")
+box3 = lambda x0, x1, y0, y1, z0, z1: M3.cube((max(x1 - x0, .01), max(y1 - y0, .01), max(z1 - z0, .01))).translate((x0, y0, z0))
+poly_ = lambda p: big(Polygon(p).buffer(0))
+parts_ = lambda q: [k for k in getattr(q, "geoms", [q]) if k.geom_type == "Polygon" and k.area > .5]
+
+
+def main(M): d = M.decompose(); return max(d, key=lambda q: q.volume()) if len(d) > 1 else M
+
+
+class Vehicle:
+    def __init__(s, t, g, low=False):
+        s.t, s.low = t, low; s.S = S = Surface(t, g, simple=low); s.spec = S.spec; s.f = S.f; s.so = Solids(S); s.x0 = s.spec["scale"]["x0"]; s.xe = S.cab or S.L; s._in = {}; s.raw = None; s.P = []
+
+    # ------------------------------------------------ solids and prisms
+    def In(s, d):
+        """the body with its skin moved inwards by d"""
+        d = round(d, 3)
+        if d not in s._in:
+            if s.raw is None:
+                m = s.so(0.).simplify(.14 if s.low else .05).to_mesh(); V, T = m.vert_properties[:, :3].astype(float), m.tri_verts.astype(int)
+                if s.low: T = K.flip(V, T, s.f)
+                s.raw = V, T, K.grad(s.f, V)
+            V, T, G = s.raw; M = M3(m3.Mesh((V - G * d).astype(np.float32), T.astype(np.uint32))) if d <= 3.5 else s.so(d)
+            s._in[d] = M.trim_by_plane((0, 1, 0), -2.5).trim_by_plane((0, 0, 1), s.S.floor + min(max(d, 0), 1) * .3)
+        return s._in[d]
+    def shell(s, a, b): return s.In(a) - s.In(b)
+    def pr(s, q, view, a, b, g=0):
+        """prism of a drawn outline from a to b along the direction of view, grown by g"""
+        q = q.simplify(s.outl); q = q.buffer(g, join_style="mitre", mitre_limit=2) if g else q; out = M3()
+        for k in parts_(q): k = orient(k); out += m3.CrossSection([np.array(r.coords)[:-1] for r in [k.exterior, *k.interiors]]).extrude(b - a).translate((0, 0, a)).transform(np.array(AX[view], float))
+        return out
+    def add(s, n, M, mat, side="both", crease=False, **k):
+        M = M.trim_by_plane((0, 1, 0), 0) if not M.is_empty() else M
+        if not M.is_empty() and M.volume() > .3: s.P.append(dict(n=n, M=M, mat=mat, crease=crease, **k))
+    half = lambda s, x, z: float(np.asarray(s.S.half(np.float64(x), np.float64(z))))
+
+    # ------------------------------------------------ lamps
+    def lamps(s):
+        """every lamp as outline in the end view and, when it runs round the corner, in the side view"""
+        t, W, Z = s.t, s.S.W, lambda ps: [(v, -y) for v, y in ps]; out = []; seen = set(); L = s.xe
+        for q in s.spec["lamps"]:
+            tag, end = q["tag"], q["end"]; first = (tag, end) not in seen; seen.add((tag, end)); kp, ks = {"light_head": ("Hp", "Hs"), "light_tail": ("Rp", "Rs"), "light_turn_F": ("Tp", "Ts"), "light_fog": ("", "Fs")}.get(tag, ("", "")); fr = end == "front"
+            if first and q["mat"] == "reverse_lens" and tag == "light_tail": seen.discard((tag, end)); first = False
+            side = None; z0, z1 = sorted(-k for k in q["y"]) if q.get("y") else (0, 0)
+            if first and t.get(kp): p = poly_(t[kp])
+            elif q.get("shape") == "round": p = Point(q["center"][0], -q["center"][1]).buffer(q["r"], quad_segs=10)
+            elif q.get("shape") == "poly": p = poly_(Z(q["points"]))
+            elif q.get("contour") and len(q["contour"]) > 1: p = poly_([*Z(q["contour"]), (q["v"][0], z1 if q["contour"][-1][1] < q["contour"][0][1] else z0), (q["v"][0], z0 if q["contour"][-1][1] < q["contour"][0][1] else z1)]).convex_hull
+            elif q.get("wrap"):
+                if q.get("inner_y"): a, b = sorted(-k for k in q["inner_y"]); p = poly_([(q["v"][0], a), (W + 2, z0), (W + 2, z1), (q["v"][0], b)])
+                else: p = box(min(q["v"]), z0, W + 2, z1)
+                if q["v"][0] > W - 3: p = box(W - 9, z0, W + 2, z1)
+            else: p = box(min(q["v"]), z0, max(q["v"]), z1)
+            if first and t.get(ks): side = poly_(t[ks])
+            elif q.get("wrap"): a, b = q["wrap"]; e = -9 if fr else L + 9; w0, w1 = sorted(-k for k in q.get("wrap_y", q["y"])); side = poly_([(e, w0), (a, w0), (b, w1), (e, w1)])
+            if p.area < 3: continue
+            if side is not None: p, side = s.corner(p, side, fr)
+            out.append(dict(p=p, s=side, end=end, mat=q["mat"], tag=tag, cells=q.get("cells", []), spots=q.get("spots", []), round=q.get("shape") == "round"))
+        return out
+    def corner(s, p, q, fr):
+        """opens both outlines at the corner of the body, so that together they give one lamp running round it"""
+        W, L = s.S.W, s.xe; a, z0, b, z1 = p.bounds; vc = max(b - 5, a + .5 * (b - a)); c = p.intersection(LineString([(vc, -9), (vc, 999)])).bounds
+        if len(c) == 4: p = unary_union([p.intersection(box(-9, -9, vc + .01, 999)), poly_([(vc, c[1]), (W + 30, c[1] - .25 * (W + 30 - vc)), (W + 30, c[3] + .25 * (W + 30 - vc)), (vc, c[3])])])
+        x0, _, x1, _ = q.bounds; e = min(4., .3 * (x1 - x0)); xc = x0 + e if fr else x1 - e; c = q.intersection(LineString([(xc, -9), (xc, 999)])).bounds; far = -30 if fr else L + 30
+        if len(c) == 4: q = unary_union([q.intersection(box(xc - .01, -9, 9999, 999) if fr else box(-99, -9, xc + .01, 999)), poly_([(xc, c[1]), (far, c[1] - .25 * abs(far - xc)), (far, c[3] + .25 * abs(far - xc)), (xc, c[3])])])
+        return big(p), big(q)
+    def lamp_cut(s, q, g=0.):
+        fr = q["end"] == "front"; L = s.xe; reach = 75 if fr else 70; p = round_off(list(q["p"].exterior.coords)[:-1], 0 if q["round"] else 1) if not q.get("rd") else q["p"]
+        c = s.pr(p, "front", -20 if fr else L - reach, reach if fr else L + 20, g)
+        c = c ^ s.pr(round_off(list(q["s"].exterior.coords)[:-1], 1), "side", .25 * s.S.W, 200, g) if q["s"] is not None else c
+        for b in q.get("no", []): c -= b
+        return c
+    def islands(s, q):
+        """small patches a lamp leaves elsewhere on the skin, where its two outlines meet by chance"""
+        d = (s.lamp_cut(q) ^ s.shell(-.3, 2.)).trim_by_plane((0, 1, 0), 0).decompose(); v = [k.volume() for k in d]; q["no"] = []
+        if not d: return
+        xs = [k.bounding_box() for k in d]; fr = q["end"] == "front"; x0 = min(x[0] for x in xs) if fr else max(x[3] for x in xs)
+        for x, a in zip(xs, v):
+            if a < .3 * max(v) or (q["s"] is None and (x[0] - x0 > 30 if fr else x0 - x[3] > 30)): q["no"].append(box3(x[0] - 1, x[3] + 1, x[1] - 1, x[4] + 1, x[2] - 1, x[5] + 1))
+
+    # ------------------------------------------------ carving
+    def carve(s, outl):
+        s.outl, s.P = outl, []; s.up = 1.4 if outl < .5 else 2.; S, sp, t, low, L, W, H = s.S, s.spec, s.t, s.low, s.xe, s.S.W, s.S.H; B = s.In(0.); O = sp["outline"]; at = {d["n"]: d for d in O if "n" in d}; cx = lambda n: at[n]["c"][0]; ex = lambda n: at[n]["e"][0]
+        for a in sp["arches"]: r = (a["a"] + a["b"]) / 2; B -= M3.cylinder(90, r, r, 64 if not low else 24).rotate((90, 0, 0)).translate((a["axle"][0], a["depth_v"] + 90, -a["axle"][1]))
+        lay = (lambda a, b, c, d: s.shell(c, d)) if low else (lambda a, b, c, d: s.shell(a, b)); pock = s.In(3.5); deep = s.In(4.4); deeper = s.In(5.2); s.dark = []; s.LP = Ls = s.lamps(); cuts = []
+        # ---- lamps
+        for i, q in enumerate(Ls):
+            s.islands(q); C = s.lamp_cut(q); q["C"] = C; cuts.append(s.lamp_cut(q, .25)); fr = q["end"] == "front"; n = {"light_head": "F", "light_tail": "R"}.get(q["tag"], q["tag"][6:]) + (str(i) if any(k["tag"] == q["tag"] for k in Ls[:i]) else "")
+            inner = s.lamp_cut(q, -.9 if q["p"].area > 60 else -.5); s.add("cover_" + n + "_", s.lamp_cut(q, -.12) ^ lay(.1, .5, -2.2, -1.75), "lens", parent="body"); s.add("cluster_" + n + "_", s.lamp_cut(q, -.2) ^ lay(2.7, 3.4, -.6, .5), "trim" if fr else "reflector", parent="body")
+            if not low and fr: s.add("reflector_" + n + "_", inner ^ s.shell(1.85, 2.6), "reflector", parent="body")
+            rest = inner; body = lay(1., 1.7, -1.6, -.1)
+            for c in q["cells"]:
+                at_ = c["at"]; z = -at_; far = 400
+                f = {"below": box3(-99, 9999, -9, far, 0, z - .5), "above": box3(-99, 9999, -9, far, z + .5, 999), "outer": box3(-99, 9999, abs(at_) + .5, far, 0, 999)}[c["where"]]; g = {"below": box3(-99, 9999, -9, far, z + .5, 999), "above": box3(-99, 9999, -9, far, 0, z - .5), "outer": box3(-99, 9999, -9, abs(at_) - .5, 0, 999)}[c["where"]]
+                piece = rest ^ f ^ body
+                if piece.volume() > .5 and (rest ^ g ^ body).volume() > .5: s.add(c["tag"] + ("" if c["tag"][-2:] in ("_F", "_R") else "_") if c["tag"] != "light_tail" else f"reverse_lamp_{i}_", piece, c["mat"], light=1); rest = rest ^ g
+            tag = q["tag"]; nm = tag if tag[-2:] in ("_F", "_R") else tag + "_"
+            if q["mat"] == "reverse_lens": nm = f"reverse_lamp_{i}_"
+            elif any(d["n"] == nm for d in s.P): nm = tag + f"{i}_"
+            s.add(nm, rest ^ body, q["mat"], light=1)
+            if not low:
+                B -= C - pock
+                for v, y, r, *k in q["spots"]:                         # round reflectors as drawn: a flat bright ring under the glass
+                    c = Point(v, -y); s.add(f"ring_{n}{round(v)}{round(-y)}_", s.pr(c.buffer(r, quad_segs=8).difference(c.buffer(r * .86, quad_segs=8)), "front", -20 if fr else L - 70, 75 if fr else L + 20) ^ inner ^ s.shell(.75, 1.05), "chrome", parent="body")
+        allcut = M3.batch_boolean(cuts, m3.OpType.Add) if cuts else M3(); s.allcut = allcut
+        # ---- grilles and openings in nose and tail
+        shp = [dict(p=poly_([(v, -y) for v, y in q["points"]]), end=q["end"], mat=q["mat"], sl=q.get("slats")) for q in sp["shapes"] if len(q["points"]) > 2] + [dict(p=box(q["v"][0], -q["y"][1], q["v"][1], -q["y"][0]), end=q["end"], mat=q["mat"], sl=None) for q in sp["panels"]]
+        if sp.get("grille"): shp.append(s.grille(sp["grille"]))
+        zone = {"front": (-20, 60), "rear": (L - 60, L + 20)}
+        for i, q in enumerate(k for k in shp if k):
+            p = q["p"]; a, b = zone[q["end"]]; mat = q["mat"]
+            if p.bounds[0] < 1.: p = unary_union([p, box(-4, p.bounds[1], p.bounds[0] + .5, p.bounds[3]).intersection(poly_([(-4, y) for y in (p.bounds[1], p.bounds[3])] + [(9, p.bounds[3]), (9, p.bounds[1])]))]) if p.bounds[0] > -1 else p
+            p = round_off(list(big(p).exterior.coords)[:-1], 1); C = s.pr(p, "front", a, b) - allcut
+            if mat in ("grille", "trim", "slat") and not low:
+                B -= C - pock; s.dark.append((q["end"], p.buffer(.2))); z0, z1 = p.bounds[1], p.bounds[3]; k = q["sl"]
+                fill = []
+                if k and k[0] == "h": n = int(k[1:]); fill = [box3(-20, L + 20, -4, W, z - .45, z + .45) for z in np.linspace(z0, z1, n + 2)[1:-1]]
+                elif k and k[0] == "v": n = int(k[1:]); w = p.bounds[2] - max(p.bounds[0], 0); fill = [box3(-20, L + 20, v - .35, v + .35, 0, 999) for v in max(p.bounds[0], 0) + np.linspace(0, w, n + 2)[1:-1]]
+                if fill: s.add(f"slats_{i}_", M3.batch_boolean(fill, m3.OpType.Add) ^ (s.pr(p, "front", a, b, -.05) - allcut) ^ s.shell(.5, 3.7), "slat", parent="body")
+                s.add(f"frame_{i}_", ((s.pr(p, "front", a, b, -.03) - s.pr(p, "front", a, b, -.75)) - allcut) ^ s.shell(-.15, 1.4), "chrome" if t.get("chrome") else "trim", parent="body") if q["end"] == "front" and p.area > 120 else None
+            else: s.add(f"grille_{i}_", s.pr(p, "front", a, b, -.05) - allcut if False else C ^ s.shell(-1.2 if low else -.5, .4), mat if mat != "slat" else "grille", parent="body")
+        # ---- hood, lid, doors
+        G = .2; pan = {}
+        def panel(n, cutter):
+            nonlocal B
+            a = (B ^ cutter(-G)) - deep
+            if a.is_empty() or a.volume() < 300: return
+            pan[n] = main(a); B = B - (cutter(G) - deeper)
+        hd = sp.get("hood")
+        cen = lambda n0, n1: [(d["c"], d["e"]) for d in O[[k.get("n") for k in O].index(n0):[k.get("n") for k in O].index(n1) + 1]]
+        curve = lambda c, e, hw, x=0: [(c + (e - c) * min(v / hw, 1.1) ** 2 + x, v) for v in np.linspace(0, 1.1 * hw, 9)]           # a line across the car, bowed in the top view
+        xr, xc = (at["hood_rear"] if "hood_rear" in at else at["cowl"]), at["cowl"]; ws = sp["windscreen"]; hwc = s.half(xc["e"][0], -xc["e"][1])
+        if hd and "hood_front" in at:
+            sd = [(v, -y) for v, y in (hd.get("side") or [])]; zf = -hd.get("front", at["hood_front"]["c"][1]); h0, h1 = hd["half"]; rear = curve(xc["c"][0], xc["e"][0], hwc, -3.6)
+            fp = [(-4, zf), (max(sd[0][0] - 6, 5) if sd else h0 - 4, zf), *sd, (sd[-1][0] + 1.5 if sd else h1, H + 60), (-4, H + 60)] if sd else [(-4, zf), (h0, zf), (h1, H + 60), (-4, H + 60)]
+            fp = round_off(fp, 1, 70); xf = -12.; tp = poly_([(xf, -4), *[(x, v) for x, v in curve(xf, xf, W + 9)], *rear[::-1], (rear[0][0], -4)])
+            panel("hood", lambda g: (s.pr(fp, "front", -20, xc["e"][0] + 60, g) ^ s.pr(tp, "top", 0, H + 60, g)) - allcut)
+        hat = sp.get("hatch"); rg = sp.get("rear_glass")
+        if hat and hat.get("from") in at:
+            n = hat["from"]; zl = -at["tail_bottom"]["c"][1] if "tail_bottom" in at else .4 * H; zl = t.get("lz") or zl; zt = -at["tail_top"]["e"][1]; zr = -at["tail_ridge"]["c"][1]; nw = hat["narrow"]; ed = [(-d["e"][1], s.half(d["e"][0], -d["e"][1])) for d in O[[k.get("n") for k in O].index(n):[k.get("n") for k in O].index("tail_top") + 1]]
+            lin = np.polyfit(*zip(*ed), 1) if len(ed) > 1 and np.ptp([q[0] for q in ed]) > 8 else (0., np.mean([q[1] for q in ed])); wtop = lambda z: float(np.polyval(lin, z)) - hat["inset"] * .55; sd = hat.get("side"); lo = sd[1] if sd else nw; up = sd[0] if sd else nw; zz = -sd[2] if sd else zl + 6; lamp_top = max([q["p"].bounds[3] for q in Ls if q["end"] == "rear" and q["p"].bounds[1] < zt] or [zr]); lamp_top = min(max(lamp_top + 1, zz + 2), max(zt, zz + 3))
+            rp = [(-4, zl), (lo, zl), (max(lo, up) if up >= lo else lo, zl + 3), (up, zz), (up, lamp_top - .5)] + [(max(wtop(z), 20), z) for z in np.linspace(lamp_top + .5, H + 5, 12)] + [(-4, H + 5)]; rp = round_off(poly_(rp).simplify(.2).exterior.coords[:-1], 1, 60)
+            c0, e0 = at[n]["c"][0], at[n]["e"][0]; c0 = hat.get("x0", c0); dx = 1.5 if n == "roof_rear" else 3.; tp = curve(c0, e0, s.half(e0, -at[n]["e"][1]), dx); tp = poly_([*tp, (L + 40, tp[-1][1]), (L + 40, -4), (tp[0][0], -4)])
+            zc = -at[n]["e"][1]; ztop = 999 if n == "roof_rear" else 999
+            panel(hat["name"], lambda g: (s.pr(rp, "front", c0 - 30, L + 40, g) ^ s.pr(tp, "top", 0, ztop, g)) - allcut)
+        dp = {d["name"]: poly_([(x, -y) for x, y in d["outline"]]) for d in sp.get("doors", [])}
+        ar_ = unary_union([Point(a["axle"][0], -a["axle"][1]).buffer(a["b"] + 2.6, quad_segs=16) for a in sp["arches"]])
+        for n, q in dp.items():                                         # no notches from the way the outline was put together
+            k = q.buffer(9, join_style="mitre", mitre_limit=1.4).buffer(-9, join_style="mitre", mitre_limit=1.4).union(q).difference(unary_union([e.buffer(.6) for m, e in dp.items() if m != n] + [ar_])); k = big(k); k = big(k.intersection(big(k.buffer(-4)).buffer(6.5))) if k.area > 900 else k; dp[n] = big(big(k).buffer(-1.6).buffer(3.2, quad_segs=5).buffer(-1.6))
+        for n, q in dp.items(): panel(n, lambda g: s.pr(q, "side", .35 * W, 250, g))
+        # ---- panes
+        def pane(host, cutter, name, seal=.8, hw=None):
+            nonlocal B
+            par = host if host in pan else "body"
+            if low: s.add("glass_" + name, cutter(.1) ^ s.shell(-s.up, .5), "glass", parent=par); c = cutter(-3.) - s.In(2.2)
+            else: s.add("seal_" + name, (cutter(-.02) - cutter(-seal)) ^ s.shell(.2, 1.5), "trim", parent=par); s.add("glass_" + name, cutter(-seal - .02) ^ s.shell(.4, 1.3), "glass", parent=par); c = cutter(0) - s.In(2.2)
+            if host in pan: pan[host] = pan[host] - c
+            else: B = B - c
+        def end_pane(zt, zb, ht, hb, xa, xb, drop=(1.5, 1.5)): p = [(-4, zb), *[(hb * k, zb - drop[1] * k * k) for k in (0, .25, .5, .75)], (hb, zb - drop[1]), (ht, zt - drop[0]), *[(ht * k, zt - drop[0] * k * k) for k in (.75, .5, .25, 0)], (-4, zt)]; q = big(poly_(p).buffer(-3.2).buffer(3.2, quad_segs=5)); q = unary_union([q, box(-4, q.bounds[1] + .01, 6, q.bounds[3] - .01).intersection(poly_(p))]); return lambda g: s.pr(big(q), "front", xa, xb, g)
+        zt = -ws["top"]; zc = -xc["c"][1] + .6; zb = zc if abs(zc + ws["bottom"]) < 9 else -ws["bottom"]; dr = float(np.clip(zb + xc["e"][1] - 3.5, .5, 9)); ln = cen("cowl", "roof_front"); ze = [-e[1] for _, e in ln]; xe_ = [e[0] for _, e in ln]; hw = lambda z: s.half(np.interp(z, ze, xe_), z) if ze[-1] > ze[0] else W * .75
+        top_h, bot_h = hw(zt) - max(ws["inset"][0], 3.5) * .75, hw(zb - dr) - max(ws["inset"][1], 3.5) * .75; s.WS = None; zb_w = zb
+        if zt - zb > 8 and not t.get("nows"):
+            xb = max(at["roof_front"]["c"][0], at["roof_front"]["e"][0]) + 25; s.WS = end_pane(zt, zb, top_h, bot_h, xc["c"][0] - 40, xb, (1.5, dr)); rf = at["roof_front"]["c"]
+            if "hood_rear" in at and xc["c"][1] - rf[1] < 2.2 * (rf[0] - xc["c"][0]):      # a sloping windscreen starts at the line drawn from above
+                w0 = end_pane(zt, zb, top_h, bot_h + 1., xc["c"][0] - 40, xb, (1.5, dr + 14)); cl = curve(xc["c"][0], xc["e"][0], hwc, .8); cl = poly_([*cl, (cl[-1][0], W + 40), (L, W + 40), (L, -4), (cl[0][0], -4)]); s.WS = lambda g: w0(g) ^ s.pr(cl, "top", 0, H + 60, g); zb_w = zb + 25
+            pane(None, s.WS, "windscreen", 1.3)
+        if rg: n = hat["name"] if hat else None; zt, zb = -rg["top"], -rg["bottom"]; rl = cen("roof_rear", "glass_base" if "glass_base" in at else "tail_top"); re_ = sorted((-e[1], s.half(e[0], -e[1])) for _, e in rl); rw = lambda z: float(np.interp(z, *zip(*re_))) - (4.5 if low else 3.); rg = dict(rg, half=[min(rg["half"][0], rw(zt)), min(rg["half"][1], rw(zb))]); pane(n if n == "hatch" else None, end_pane(zt, zb, rg["half"][0], rg["half"][1], at["roof_rear"]["c"][0] - 25, L + 30), "rear", 1.1)
+        for i, q in enumerate(sp.get("side_glass", [])):
+            p = poly_([(x, -y) for x, y in q["outline"]]); p = big(p.buffer(-1.6).buffer(1.6, quad_segs=4)) if p.area > 150 else p; host = next((n for n, d in dp.items() if n in pan and d.intersection(p).area > .6 * p.area), None); nm = {0: "F", 1: "R", 2: "Q"}.get(i, f"Q{i}")
+            if host: p = big(p.intersection(dp[host].buffer(-1.6)))
+            pane(host, lambda g: s.pr(p, "side", .3 * W, 250, g), nm)
+        # ---- strip between hood and windscreen
+        if s.WS and hd and "hood_rear" in at and not s.S.cab:
+            zz = zb_w; q = poly_([*curve(xc["c"][0], xc["e"][0], hwc, -3.2), *curve(xc["c"][0] + (1.5 if zb_w > zb else 14), xc["e"][0] + (1.5 if zb_w > zb else 10), hwc)[::-1]]).intersection(box(-99, 0, 9999, max(bot_h, 20))); q = unary_union([q, box(q.bounds[0] + .2, -4, q.bounds[0] + 6, .1)]); C = (s.pr(q, "top", 0, zz + 8) - s.WS(-.3)) ^ box3(-99, 9999, -4, 200, 0, zz + 1.5)
+            if (C ^ s.shell(0, 1)).volume() > 40:
+                s.add("cowl", (s.pr(q, "top", 0, zz + 8, -.1) - s.WS(.1)) ^ box3(-99, 9999, -4, 200, 0, zz + 1.3) ^ s.shell(-.9 if low else .25, 1.6), "trim", parent="body")
+                if not low: B -= C - s.In(1.7)
+        # ---- things standing on the skin
+        strip = [Polygon([(r["front"][0][0], -r["front"][0][1]), (r["rear"][0][0], -r["rear"][0][1]), (r["rear"][1][0], -r["rear"][1][1]), (r["front"][1][0], -r["front"][1][1])]).buffer(0) for r in sp.get("rub_strips", [])]
+        for i, (q, r) in enumerate(zip(strip, sp.get("rub_strips", []))):
+            for a in sp["arches"]: q = q.difference(Point(a["axle"][0], -a["axle"][1]).buffer(a["b"] + 2, quad_segs=12))
+            o = max(r.get("out", 1.2), 1. if low else .5)
+            for n, d in [*dp.items(), ("body", None)]:
+                k = q.intersection(d.buffer(-.5)) if d is not None else q.difference(unary_union([e.buffer(.5) for e in dp.values()]) if dp else Point(0, 0))
+                if not k.is_empty and k.area > 4: s.add(f"rub_strip_{i}{n[-1] if n != 'body' else 'b'}_", s.pr(k, "side", .4 * W, 250) ^ s.shell(-o, .3), r.get("mat", "trim"), parent=n if n in pan else "body", crease=False)
+        for i, h in enumerate(sp.get("handles", [])):
+            (xa, xb), (ya, yb) = h["x"], sorted(-y for y in h["y"]); m, r = (ya + yb) / 2, max(min((yb - ya) / 2, 2.6), 1.2); c = LineString([(xa + r, m), (xb - r, m)]).buffer(r, quad_segs=4) if xb - xa > 2 * r else box(xa, ya, xb, yb); par = next((n for n, d in dp.items() if n in pan and d.contains(Point((xa + xb) / 2, m))), None)
+            if par is None: continue
+            feet = c.intersection(box(xa, 0, xa + 3.5, 999).union(box(xb - 3.5, 0, xb, 999))); s.add(f"handle_{'FRQS'[min(i, 3)]}", (s.pr(c, "side", .3 * W, 250) ^ s.shell(-2.2, -1.1)) + (s.pr(feet, "side", .3 * W, 250) ^ s.shell(-1.2, .3)), h.get("mat", "trim"), parent=par)
+            if not low: pan[par] -= s.pr(LineString([(xa + 4, m - .6), (xb - 4, m - .6)]).buffer(r * 1.05, quad_segs=5), "side", .3 * W, 250) - s.In(1.5) if xb - xa > 10 else M3()
+        rp_ = sp.get("repeater")
+        if rp_: (xa, xb), (ya, yb) = rp_["x"], sorted(-y for y in rp_["y"]); s.add("light_turn_side_", s.pr(box(xa, ya, xb, yb).buffer(-.5).buffer(.5, quad_segs=3), "side", .4 * W, 250) ^ s.shell(-.9, .3), "indicator_lens", light=1)
+        # ---- separate bumpers, plates
+        bp = {}
+        for e, sg in (("front", 1), ("rear", -1)):
+            b = sp.get("bumper_" + e)
+            if b and len(b["path"]) > 2: M, fl = bumper(b, sg) if not low else (bar(b, sg, .5 if outl < .5 else 1.2), None); s.add("bumper_" + e, M, b.get("mat", "bumper"), parent="body", fld=fl, crease=low); bp[e] = (b, sorted(-k for k in b["y"]))
+        for e, sg in (("front", -1), ("rear", 1)):
+            q = sp.get(e + "_plate")
+            if not q: continue
+            za, zb_ = sorted(-y for y in q["y"]); hv = q["v"]; X = np.arange(-15, 90, .25) if e == "front" else np.arange(L + 15, L - 90, -.25)
+            def edge(z):
+                r = []
+                for v in (0, hv * .5, hv):
+                    i = np.where(s.f(X, 0 * X + v, 0 * X + z) < 0)[0]; r.append(X[i[0]] if len(i) else np.nan)
+                    if e in bp and bp[e][1][0] < z < bp[e][1][1]: pth = np.array(bp[e][0]["path"], float); r.append(float(np.interp(v, *pth[np.argsort(pth[:, 0])].T)))
+                return np.nanmin(r) if sg < 0 else np.nanmax(r)
+            zs_ = np.linspace(za, zb_, 5); xs_ = np.array([edge(z) for z in zs_])
+            if np.isnan(xs_).any(): continue
+            k = 0. if e in bp and bp[e][1][0] - 1 < zb_ and za < bp[e][1][1] + 1 else np.clip(np.polyfit(zs_, xs_, 1)[0], -.7, .7); c = (np.min if sg < 0 else np.max)(xs_ - k * zs_); o = 1. if not low else 2.2; a, b = sorted((c + sg * (.15 if not low else 1.2), c + sg * o)); P = np.array([[x + k * z, y, z] for x in (a, b) for y in (-2, hv) for z in (za, zb_)]); s.add("plate_" + e, M3.hull_points(P.astype(np.float32)), "plate", parent="body", kind="plate", end=e, crease=True)
+        for n, M in pan.items(): s.add(n, M, "skin", parent=None)
+        s.add("body", s.bed(B), "body"); s.pan = pan
+        mi = sp.get("mirror")
+        if mi:
+            for n, M, mat, k in mirror(mi, s.half):
+                if k.get("parent") == "door_F" and "door_F" not in pan: k["parent"] = "body"
+                s.add(n, M, mat, **k)
+        return s
+    def grille(s, q):
+        """the plain grille of the short trace: half width, height, slats or bars"""
+        z0, z1 = sorted(-y for y in q["y"]); v = max(q.get("panel_v", 0), q["v"]); v2 = max(q.get("panel_v", 0), q.get("v2", q["v"])); n, m = len(q.get("slats") or []), len(q.get("bars") or []); return dict(p=poly_([(0, z0), (v2, z0), (v, z1), (0, z1)]), end="front", mat="grille", sl=f"h{n}" if n else f"v{max(m - 1, 1)}" if m else None)
+    def bed(s, B):
+        """open load bed or folded top: hollowed out from above"""
+        b = s.spec.get("bed")
+        if not b: return B
+        O = s.spec["outline"]; at = {d["n"]: d for d in O if "n" in d}; f, e = at.get(b.get("from", "glass_base")), at.get(b.get("to", "tail_top"))
+        if not f or not e: return B
+        w = b["wall"]; x0, x1 = max(f["c"][0], f["e"][0]) + w, e["c"][0] - w; x1 = b.get("end", x1) if not isinstance(b.get("end"), str) else x1; zt = -min(f["e"][1], e["e"][1]); hv = min(s.half(x, zt - 3) for x in np.linspace(x0, x1, 5)) - w; s.bedbox = (x0, x1, hv, zt - b["depth"] / 10); return B - box3(x0, x1, -4, hv, zt - b["depth"] / 10, 999)
+
+    # ------------------------------------------------ paint
+    def outer(s, V, T):
+        f = s.f(*V.T)[T]; n = K.unit(K.facen(V, T)); g = K.unit(K.grad(s.f, V)[T].sum(1)); d = (n * g).sum(1); return (f.mean(1) > -1.9) & (f.min(1) > -2.6) & (d > .5) if s.low else (f.min(1) > -1.) & (d > .45)
+    def paint(s, V, T, body):
+        O = s.outer(V, T); C = V[T].mean(1); f = s.f(*C.T); n = K.unit(K.facen(V, T)); m = np.where(O, "paint", "underbody").astype(object); m[(n[:, 2] < -.9) & (C[:, 2] < s.S.floor + 2)] = "underbody"
+        sf = s.spec.get("soft")
+        if sf: m[O & (C[:, 0] > sf[0]) & (C[:, 0] < sf[1]) & (C[:, 2] > -sf[2])] = "soft"
+        if body:
+            if s.max: m[~O & (f > -.7) & (C[:, 2] > s.S.floor + 1.5) & (n[:, 2] > -.5)] = "paint"
+            for e, p in s.dark: k = ~O & ((C[:, 0] < 60) if e == "front" else (C[:, 0] > s.xe - 60)); k[k] = shapely.contains_xy(p, C[k][:, 1], C[k][:, 2]); m[k] = "grille"
+            if s.spec.get("bed") and hasattr(s, "bedbox"): a, b, h, z = s.bedbox; m[(C[:, 0] > a - .5) & (C[:, 0] < b + .5) & (C[:, 1] < h + .5) & (C[:, 2] > z - .5) & (np.abs(n[:, 2]) < .3) | (np.abs(C[:, 2] - z) < .3) & (C[:, 0] > a) & (C[:, 0] < b)] = "trim"
+        return m.tolist()
+
+    # ------------------------------------------------ triangles
+    def piece(s, d, n, lv):
+        """one part with about n triangles (its half): V, T, normals, materials, cut on the centre line"""
+        k = "full" + ("L" if s.low else "")
+        if k not in d:
+            d[k] = K.half_of(d["M"].simplify(lv["tol"] if d["mat"] in ("skin", "body") else .04))
+        V, T, cen = d[k]; sk = d["mat"] in ("skin", "body"); f = s.f
+        n = int(n) if n else len(T); lean = 1.
+        if sk:
+            grow = {3: .66, 1: .84, 0: 1.}[len(lv["ang"])] if not s.low else {1: .85, 0: 1.}[len(lv["ang"])]
+            w = np.where(np.abs(f(*V.T)) < .6, 1., .15 if s.low else .4)
+            if s.low:                                                   # the edge of a panel counts most, so that the gaps stay narrow
+                on = np.abs(f(*V.T)) < .15; cut = np.abs((K.unit(K.facen(V, T))[:, None] * K.grad(f, V)[T]).sum(2)).max(1) < .6; r = np.zeros(len(V), bool); r[np.unique(T[cut])] = True; w = np.where(on & r, 1., np.where(on, s.wskin, .06))
+            kp = lambda p: p[np.abs(f(*p.T)) < (4. if s.low else 1.)]
+            m = max(int(n * grow), 24); V, T = K.reduce(V, T, m, cen, w, .25, .6) if s.max else K.best(V, T, m, cen, w, .25, kp, *(((.35, .7), (1.,)) if not s.low else ((.2, .4, .75), (.93, 1.))))
+            a = f(*V.T); i = np.where(np.abs(a) < (1.5 if s.low else .6))[0]; q = V[i]
+            for _ in range(2): g = np.stack([f(*(q + e).T) - f(*(q - e).T) for e in np.eye(3) * .2], 1) / .4; q = q - f(*q.T)[:, None] * g / np.maximum((g * g).sum(1), .2)[:, None]
+            q = V[i] + np.clip(q - V[i], -lv["snap"], lv["snap"]); q[V[i][:, 1] == 0, 1] = 0; z = V[i][:, 2] < s.S.floor + .1; q[z, 2] = V[i][z, 2]; V = V.copy(); V[i] = q; T = K.flip(V, T, f)
+            for a in lv["ang"]: V, T = K.split(V, T, f, a, 2., n - len(T)); T = K.flip(V, T, f)
+        elif n < len(T) and not (s.low and d["n"].startswith("bumper")):
+            for tol in (.12, .2, .3) if s.low else ():
+                v, t_, c_ = K.half_of(d["M"].simplify(tol))
+                if len(t_) < 4: break
+                V, T, cen = v, t_, c_
+                if len(T) <= 1.1 * n: break
+            if len(T) > 1.1 * n: V, T = K.reduce(V, T, n, cen, None, .4, .35)
+        if len(T) > 1.5 * n + 20 and not d['n'].startswith('bumper'):                                       # a shape the reduction gives back unchanged: thin it out evenly instead
+            for tol in (.1, .2, .4, .7, 1.1, 1.7, 2.5) if sk else (.1, .2, .4, .6, .9):
+                v, t_, c_ = K.half_of(d["M"].simplify(tol))
+                if len(t_) < 4: break
+                V, T, cen = v, t_, c_
+                if len(T) <= 1.25 * n: break
+        if cen: V, T = K.unchord(V, T)
+        fl = d.get("fld"); N = K.normals(V, T, fl or f, cos=2 if d["crease"] else .7 if fl else .5 if not s.max else .8, near=lv["near"]); m = s.paint(V, T, d["mat"] == "body") if sk else [d["mat"]] * len(T); r = K.rim_of(T); d["ok"] = r is not None and (not len(r) or bool((V[np.unique(r), 1] == 0).all())) and K.volume(V, T) > 0
+        return (V, *s.visible(d, V, T, N, m, sk), cen)
+    def visible(s, d, V, T, N, m, sk):
+        """only what can be seen from outside: no black inside, no backs of plates; the back faces are drawn black instead"""
+        m = np.asarray(m, object); u = K.unit(K.facen(V, T)); z = V[T][:, :, 2].max(1)
+        if sk: keep = (m != "underbody") | (u[:, 2] < -.9) & (z < s.S.floor + 1)
+        elif d.get("fld") or d["crease"] or d["n"].startswith("handle"): keep = np.ones(len(T), bool)
+        else: keep = (u * K.grad(s.f, V[T].mean(1))).sum(1) > -.5
+        if keep.sum() < 2: keep[:] = True
+        return T[keep], N[keep], m[keep].tolist()
+    CAP = dict(cover=20, cluster=22, reflector=14, light=14, reverse=10, seal=0, glass_mirror=12, glass_windscreen=60, glass_rear=44, glass=20, slats=0, frame=0, grille=22, cowl=26, rub=14, handle=12, mirror=20, housing=34, bumper=70, plate=8)
+    def budget(s, d, lv, name):
+        """most triangles (one half) for a part that is not painted skin"""
+        n = d["n"]; k = n if n.startswith(("glass_windscreen", "glass_rear", "glass_mirror")) else n.split("_")[0]; k = k.rstrip("_"); c = s.CAP.get(k, 20)
+        if name == "medium": return c or 12
+        if name == "high": return (int(c * (1.9 if k in ("cover", "cluster", "light", "reverse", "housing", "mirror", "bumper") else 1.4)) or 20)
+        big_ = {"glass_windscreen": 200, "glass_rear": 160, "glass": 90, "seal": 170, "housing": 330, "mirror": 110, "glass_mirror": 60, "bumper": 700, "cover": 170, "cluster": 150, "reflector": 130, "light": 150, "slats": 260, "frame": 170, "cowl": 130, "handle": 110, "rub": 60, "ring": 60, "grille": 100}.get(k, 90)
+        return big_ * (2.0 if k in ("glass", "seal", "cover", "glass_windscreen") and False else 1.6) if name == "max" else int(big_ * .62)
+
+    def level(s, name, extra=None):
+        lv = LEVELS[name]; s.max = name == "max"; s.wskin = .3; extra = extra or []; tot = sum(len(p.F) for p in extra); lim = .3 * lv["total"]
+        for p in extra if tot > lim else []:                           # truck bodies and racks: fewer triangles at the lower levels
+            if len(p.F) > 40 and len(set(p.mat)) == 1:
+                v, i = np.unique(np.round(p.V / 10, 3), axis=0, return_inverse=True); v, f = K.reduce(v, i.reshape(-1)[np.asarray(p.F)], max(24, len(p.F) * lim / tot), False, None, .12, .4)
+                if len(f) < len(p.F): p.V, p.F, p.mat = v * 10, f, [p.mat[0]] * len(f)
+        nw = 2 * len(s.spec["arches"]) + sum(2 for a in s.spec.get("axles", [])); wh = s.wheels(lv, name, 4 / max(nw, 4)); fixed = sum(len(p.F) for p in wh) + sum(len(p.F) for p in extra)
+        small = [d for d in s.P if d["mat"] not in ("skin", "body")]; skin = [d for d in s.P if d["mat"] in ("skin", "body")]; R = {}
+        if fixed > .55 * lv["total"]: fixed = min(fixed, .7 * lv["total"])
+        for d in small: R[d["n"]] = s.piece(d, s.budget(d, lv, name), lv)
+        used = 2 * sum(len(r[1]) for r in R.values()); room = (lv["total"] - fixed - used) / 2
+        if room < .3 * lv["total"] / 2:                                 # too much spent on small parts
+            q = max((lv["total"] - fixed) * .62 / max(used, 1), .3); R = {d["n"]: s.piece(d, max(6, len(R[d["n"]][1]) * q), lv) for d in small}; room = (lv["total"] - fixed - 2 * sum(len(r[1]) for r in R.values())) / 2
+        room = max(room, .22 * lv["total"] / 2); w = {}
+        G = dict(body=.53, hood=.06, hatch=.11, trunk=.08, door_F=.16, door_R=.14) if s.low else dict(body=.62, hood=.05, hatch=.09, trunk=.06, door_F=.13, door_R=.12)
+        for d in skin: s.piece_full(d, lv); w[d["n"]] = G.get(d["n"], .1)
+        tot = sum(w.values()); share = {n: room * v / tot for n, v in w.items()}
+        for d in skin: q = d.get("q", {}).get(name, .8); R[d["n"]] = s.piece(d, share[d["n"]] / q, lv)
+        ask = {"body": share["body"] / .8}
+        for _ in range(3):                                              # the body takes up what is over or missing
+            now = 2 * sum(len(r[1]) for r in R.values()) + fixed; miss = (lv["total"] - now) / 2
+            if abs(miss) < .01 * lv["total"]: break
+            b = next(d for d in skin if d["n"] == "body"); n0 = len(R["body"][1]); ask["body"] = max(ask["body"] * (n0 + miss) / max(n0, 1), .4 * ask["body"]); R["body"] = s.piece(b, ask["body"], lv)
+        return s.parts(R) + wh + extra
+    def piece_full(s, d, lv):
+        k = "full" + ("L" if s.low else "")
+        if k not in d: d[k] = K.half_of(d["M"].simplify(lv["tol"]))
+
+    # ------------------------------------------------ parts in the GLB frame
+    def mm(s, V): return np.c_[(s.x0 - V[:, 0]) * 10, V[:, 1] * 10, V[:, 2] * 10]
+    def parts(s, R):
+        out = []; info = {d["n"]: d for d in s.P}
+        def mk(n, V, T, N, m, par, d):
+            V = s.mm(V); p = Part(n, V, T, list(m), tuple(V.mean(0)), par); p.N = N; p.ok = d["ok"]; out.append(p)
+            if d.get("light"): p.extras = light_info(n, V, None)
+            if d.get("kind") == "plate": p.extras = dict(kind="plate", end=d["end"], width=round(float(np.ptp(V[:, 1])) / 1000, 3), height=round(float(np.ptp(V[:, 2])) / 1000, 3))
+        solo = {n for n, r in R.items() if r[4]}
+        for n, (V, T, N, m, cen) in R.items():
+            u_, i_ = np.unique(T, return_inverse=True); V, T = V[u_], i_.reshape(-1, 3); d = info[n]; n1 = N * [-1, 1, 1]; par = d.get("parent")
+            if cen:
+                k = len(V); VV = np.vstack([V, V * [1, -1, 1]]); i = np.arange(k); mir = np.where(V[:, 1] == 0, i, i + k); TT = np.vstack([T[:, ::-1], mir[T]]); NN = np.concatenate([n1[:, ::-1], n1 * [1, -1, 1]]); c = V[T][:, :, 1] == 0
+                for A, w in ((NN[:len(T)], c[:, ::-1]), (NN[len(T):], c)): A[w, 1] = 0; A[w] = K.unit(A[w])
+                u, iv = np.unique(TT, return_inverse=True); mk(n.rstrip("_"), VV[u], iv.reshape(-1, 3), NN, m + m, par if par in solo or par is None else None, d)
+            else:
+                q = lambda x: par if par is None or par in solo else par + x
+                mk(n + "L", V, T[:, ::-1], n1[:, ::-1], m, q("L"), d); mk(n + "R", V * [1, -1, 1], T, n1 * [1, -1, 1], m, q("R"), d)
+        names = {p.name for p in out}
+        for p in out:
+            V = p.V; sg = 1 if V[:, 1].mean() > 0 else -1; p.parent = p.parent if p.parent in names else "body" if p.name != "body" and p.parent else None
+            if p.name.startswith("door_"): k = V[:, 0] > V[:, 0].max() - 60; p.pivot = (V[:, 0].max(), sg * np.abs(V[k, 1]).max(), V[:, 2].min() + 200); p.extras = dict(kind="door", hinge_axis=[0, 1, 0], open_angle=-65 if sg > 0 else 65)
+            if p.name == "hood": p.pivot = (V[:, 0].min(), 0, V[V[:, 0] < V[:, 0].min() + 30][:, 2].max()); p.extras = dict(kind="hood", hinge_axis=[1, 0, 0], open_angle=-50)
+            if p.name in ("hatch", "trunk"): p.pivot = (V[V[:, 2] > V[:, 2].max() - 15][:, 0].max(), 0, V[:, 2].max()); p.extras = dict(kind=p.name, hinge_axis=[1, 0, 0], open_angle=75 if p.name == "hatch" else 70)
+            if p.name == "body": p.pivot = (0, 0, 0)
+            if p.name.startswith("mirror_"): p.pivot = (V[:, 0].mean(), sg * np.abs(V[:, 1]).min(), V[:, 2].mean()); p.extras = dict(kind="mirror", hinge_axis=[0, 1, 0])
+        return out
+    def wheels(s, lv, name, k):
+        w = s.spec["wheel"]; out = []; todo = [(a["end"], a["axle"][0], w["track_v"][0 if a["end"] == "F" else 1], w["radius"], w["rim"], w["width"], w.get("spokes", 0), a["end"] == "F", 0) for a in s.spec["arches"]] + [(a["n"], a["x"], a["v"], a["r"], a["rim"], a["w"], a.get("k", 0), a.get("steer"), a.get("dual")) for a in s.spec.get("axles", [])]; made = {}
+        for n, x, v, r, rim, wd, sp, st, dual in todo:
+            key = (r, rim, wd, sp, dual)
+            if key not in made:
+                tot = None if name == "max" and k > .9 else int(lv["wheel"] * k) if lv["wheel"] else 0; made[key] = wheel(r, rim, wd, min(sp or 0, 14), lv["seg"], tot)
+                if dual: V, T, N, m = made[key]; made[key] = np.vstack([V, V - [0, wd + 3, 0]]), np.vstack([T, T + len(V)]), np.concatenate([N, N]), m + m
+            V, T, N, m = made[key]
+            for sg, sd in ((1, "L"), (-1, "R")):
+                hub = np.array([(s.x0 - x) * 10, sg * v * 10, r * 10]); VV = V * [-10, 10 * sg, 10] + hub; NN = N * [-1, sg, 1]; TT = T[:, ::-1] if sg > 0 else T; NN = NN[:, ::-1] if sg > 0 else NN
+                p = Part(f"wheel_{n}{sd}", VV, TT, list(m), tuple(hub), None, dict(kind="wheel", radius=round(r / 100, 4), width=round(wd / 100, 4), spin_axis=[1, 0, 0], steer_axis=[0, 1, 0] if st else None, suspension_axis=[0, 1, 0], suspension_travel=[-.08, .06])); p.N = NN; out.append(p)
+        return out
+
+
+STD = re.compile(r"^(body|hood$|hatch|trunk|door_[FR][LR]|glass|light_(head|tail|turn_[FR]|fog|turn_side)|cover_|cluster_|reflector|wheel_|mirror_|plate_|bumper_|rub_strip|handle_|trim_|bed|grille|cell)")
+def coarse(spec):
+    """truck blocks for the lower levels: roller shutters with few slats, turned bodies with few sides"""
+    kit = []
+    for q in spec.get("kit", []):
+        q = dict(q)
+        if "sh" in q: m = isinstance(q["sh"][0], list); q["sh"] = [[*k[:4], 2] for k in (q["sh"] if m else [q["sh"]])]
+        if "sr" in q: q["sr"] = [*q["sr"][:4], 2]
+        if "a" in q: q["seg"] = min(q.get("seg", 12), 8)
+        kit.append(q)
+    return {**spec, "kit": kit} if kit else spec
+
+
+def extras(spec, S):
+    """racks, spoilers, bars, truck bodies: the blocks of the older builder"""
+    if not any(spec.get(k) for k in ("roof_rail", "tubes", "extrusions", "boxes", "kit", "hood_vent", "hood_vents")): return []
+    from ..cage import build
+    kit = {q.get("n") for q in spec.get("kit", [])}; kitl = tuple(f"{a}_{q['n']}_" for q in spec.get("kit", []) if "at" in q for a in ("cluster", "cover")); own = {q.get("name") for k in ("tubes", "extrusions", "boxes") for q in spec.get(k, [])}
+    out = []
+    for p in build({**spec, "axles": []}):
+        b = p.name[:-2] if p.name[-2:] in ("_L", "_R") else p.name
+        if b.startswith('seat'): p.mat = ['soft'] * len(p.F)
+        if b in kit or p.name in kit or b in own or p.name in own or p.name.startswith(kitl) or not STD.match(p.name) or (kitl and p.name.startswith("light_") and spec.get("axles")): out.append(p)
+    return out
+
+
+def finish(parts, extra_names=()):
+    """drops duplicates and checks that every part is closed"""
+    bad = []; seen = set(); out = []
+    for p in sorted(parts, key=lambda p: p.name != "body"):
+        if p.name in seen: p.name += "_x"
+        seen.add(p.name); out.append(p)
+        if hasattr(p, "ok"): bad += [] if p.ok else [p.name]
+        elif not p.name.startswith("wheel"): c = check(p); bad += [] if c["closed"] and c["outward"] else [p.name]
+    names = {p.name for p in out}
+    for p in out:
+        if p.parent and p.parent not in names: p.parent = None
+    return out, bad
+
+
+def build(t, g, levels=("max", "ultra", "high", "medium")):
+    """level -> (parts, names of parts that are not closed); also the paint of the car"""
+    out = {}; ex = None
+    for pair, low in ((("max", "ultra"), False), (("high", "medium"), True)):
+        todo = [l for l in pair if l in levels]
+        if not todo: continue
+        v = Vehicle(t, g, low)
+        ex = extras(coarse(v.spec) if low else v.spec, v.S)
+        for l in todo:
+            v.carve(LEVELS[l]["outl"]); out[l] = finish(v.level(l, [Part(p.name, p.V, p.F, p.mat, p.pivot, p.parent, dict(p.extras or {})) for p in ex]))
+    return out, v.spec.get("paint")
