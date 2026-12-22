@@ -212,7 +212,7 @@ class Vehicle:
             if host in pan: pan[host] = pan[host] - c
             else: B = B - c
         def end_pane(zt, zb, ht, hb, xa, xb, drop=(1.5, 1.5)): p = [(-4, zb), *[(hb * k, zb - drop[1] * k * k) for k in (0, .25, .5, .75)], (hb, zb - drop[1]), (ht, zt - drop[0]), *[(ht * k, zt - drop[0] * k * k) for k in (.75, .5, .25, 0)], (-4, zt)]; q = big(poly_(p).buffer(-3.2).buffer(3.2, quad_segs=5)); q = unary_union([q, box(-4, q.bounds[1] + .01, 6, q.bounds[3] - .01).intersection(poly_(p))]); return lambda g: s.pr(big(q), "front", xa, xb, g)
-        zt = -ws["top"]; zc = -xc["c"][1] + .6; zb = zc if abs(zc + ws["bottom"]) < 9 else -ws["bottom"]; dr = float(np.clip(zb + xc["e"][1] - 3.5, .5, 9)); ln = cen("cowl", "roof_front"); ze = [-e[1] for _, e in ln]; xe_ = [e[0] for _, e in ln]; hw = lambda z: s.half(np.interp(z, ze, xe_), z) if ze[-1] > ze[0] else W * .75
+        zt = -ws["top"]; zc = -xc["c"][1] + .6; zb = zc if -9 < -ws["bottom"] - zc < (11 if "hood_rear" in at else 9) else -ws["bottom"]; dr = float(np.clip(zb + xc["e"][1] - 3.5, .5, 9)); ln = cen("cowl", "roof_front"); ze = [-e[1] for _, e in ln]; xe_ = [e[0] for _, e in ln]; hw = lambda z: s.half(np.interp(z, ze, xe_), z) if ze[-1] > ze[0] else W * .75
         top_h, bot_h = hw(zt) - max(ws["inset"][0], 3.5) * .75, hw(zb - dr) - max(ws["inset"][1], 3.5) * .75; s.WS = None; zb_w = zb
         if zt - zb > 8 and not t.get("nows"):
             xb = max(at["roof_front"]["c"][0], at["roof_front"]["e"][0]) + 25; s.WS = end_pane(zt, zb, top_h, bot_h, xc["c"][0] - 40, xb, (1.5, dr)); rf = at["roof_front"]["c"]
