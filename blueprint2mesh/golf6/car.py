@@ -79,7 +79,7 @@ def carve():
     add('cluster_R',Tm(-.3)^shell(3.8,4.6)^box3(300,430,55.6,100,50,110),'reflector',parent='body'); add('cluster_hatch_',Tm(-.3)^shell(3.8,4.6)^box3(300,430,0,54.9,50,110),'reflector',parent='hatch')
     tm=pr(tail_r,'front',360,425,-.7)^pr(tail_s,'side',20,100,-.7)
     add('light_tail_',tm^shell(1.2,3.2)^box3(300,430,56,100,82.8,110),'taillight_lens',light=1); add('light_turn_R',tm^shell(1.2,3.2)^box3(300,430,56,100,50,82),'indicator_lens',light=1)
-    add('light_tail_inner_',tm^shell(1.2,3.2)^box3(300,430,0,54.5,82.8,110),'taillight_lens',light=1,parent='hatch'); add('light_reverse_',tm^shell(1.2,3.2)^box3(300,430,0,54.5,50,82),'reverse_lens',light=1,parent='hatch')
+    add('light_tail_inner_',tm^shell(1.2,3.2)^box3(300,430,0,54.5,82.8,110),'taillight_lens',light=1,parent='hatch'); add('reverse_lamp_',tm^shell(1.2,3.2)^box3(300,430,0,54.5,50,82),'reverse_lens',light=1,parent='hatch')
     # hatch, hood, doors
     G=.2
     def panel(cutter,t):
@@ -99,7 +99,7 @@ def carve():
     WT=lambda g:pr(wind_t,'top',94,150,g); pane(None,WT,'windscreen','body',1.6)
     RG=lambda g:pr(rgl_r,'front',362,430,g); hatch=pane(hatch,RG,'rear','hatch',1.4)
     dF=pane(dF,lambda g:pr(glF,'side',30,100,g),'F','door_F',.8); dR=pane(dR,lambda g:pr(glR,'side',30,100,g),'R','door_R',.8); dR=pane(dR,lambda g:pr(glQ,'side',30,100,g),'Q','door_R',.8)
-    cr=pr(tri,'side',30,100); add('mirror_base_',cr^shell(-.1,1.5),'trim',parent='door_F'); dF-=cr-In(2.)
+    cr=pr(tri,'side',30,100); add('trim_mirror_',cr^shell(-.1,1.5),'trim',parent='door_F'); dF-=cr-In(2.)
     # black pillar between the doors
     for d,poly,n in (('F',Polygon([(231.9,96.6),(234.9,107),(238.4,122),(241,134.2),(247.1,135.),(245,124),(240,101.2),(239.2,96.9)]),'door_F'),('R',Polygon([(240,97.2),(241,101),(246,124),(247.9,135.),(253.1,134.3),(250.6,115),(248.4,97.5)]),'door_R')):
         p=pr(poly,'side',30,100,-.02); c=pr(poly,'side',30,100,0); add('pillar_'+d,p^shell(.03,1.2),'trim',parent=n)
@@ -138,7 +138,7 @@ def carve():
     add('hood',hood,'skin'); add('hatch',hatch,'skin'); add('door_F',dF,'skin'); add('door_R',dR,'skin'); add('body',S,'body')
     from bits import mirror,wheel
     from bits import mfield
-    for n,M,mat,k in mirror(): add(n,M,mat,crease=True,fld='m' if n!='mirror_glass_' else None,**k)
+    for n,M,mat,k in mirror(): add(n,M,mat,crease=True,fld='m' if n!='glass_mirror_' else None,**k)
 
 
 import pickle
@@ -255,7 +255,7 @@ def finish():
         if p.name=='hood': p.pivot=(V[:,0].min(),0,V[V[:,0]<V[:,0].min()+30][:,2].max()); p.extras=dict(kind='hood',hinge_axis=[1,0,0],open_angle=-50)
         if p.name=='hatch': p.pivot=(V[V[:,2]>V[:,2].max()-15][:,0].max(),0,V[:,2].max()); p.extras=dict(kind='hatch',hinge_axis=[1,0,0],open_angle=75)
         if p.name=='body': p.pivot=(0,0,0)
-        if p.name.startswith('mirror_') and 'base' not in p.name and 'glass' not in p.name: p.pivot=(p.V[:,0].mean(),sg*np.abs(p.V[:,1]).min(),p.V[:,2].mean()); p.extras=dict(kind='mirror',hinge_axis=[0,1,0])
+        if p.name.startswith('mirror_') : p.pivot=(p.V[:,0].mean(),sg*np.abs(p.V[:,1]).min(),p.V[:,2].mean()); p.extras=dict(kind='mirror',hinge_axis=[0,1,0])
     for cx,e in ((87,'F'),(343,'R')):
         for sg,s in ((1,'L'),(-1,'R')):
             hub=np.array([(215-cx)*10,sg*(742 if e=='F' else 738),314.])
@@ -273,4 +273,4 @@ if __name__=='__main__':
         if p.name=='body': f=field(*((215-p.V[p.F].mean(1)[:,0]/10),*(p.V[p.F].mean(1)[:,1:]/10).T)); print('body faces outer',(abs(f)<.15).sum(),'near',((f<=-.15)&(f>-2)).sum(),'deep',(f<=-2).sum())
         if not c['closed'] or not c['outward']: bad.append((p.name,c))
     print({p.name:len(p.F) for p in order if not p.name.endswith('R') or 'F' not in p.name}); print('triangles',sum(len(p.F) for p in parts),'parts',len(parts),'not closed',bad)
-    write_glb(order,'golf6.glb'); print(time.time()-t)
+    write_glb(order,'golf6.glb',dict(brand='Volkswagen',title='Golf VI MK6 A6 5 K GTI 5 Door Hatchback 2009')); print(time.time()-t)

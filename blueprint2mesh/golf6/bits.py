@@ -22,7 +22,7 @@ def mirror():
     g=mc(np.maximum(d[None]+1.7,np.maximum(156.3-xs,xs-159.6)),X,Y,Z,h); glass=mc(np.maximum(d[None]+1.8,np.maximum(155.9-xs,xs-156.9)),X,Y,Z,h)
     arm=M3.cube((9,10,3.2)).translate((146,72.5,88.4)).refine_to_length(3); body=(B-g)+arm
     mat=lambda V,T:['trim' if c[2]<91.2 or c[1]<79.5 and c[2]<92 else 'paint' for c in V[T].mean(1)]
-    lo=(B-g)^M3.cube((60,60,20)).translate((130,60,71.4)); hi=(B-g)-M3.cube((60,60,20)).translate((130,60,71.6)); return [('mirror_',lo+arm+(hi^M3()),'trim',dict(parent='door_F')),('mirror_cap_',hi,'paint',dict(parent='mirror_')),('mirror_glass_',glass,'mirror',dict(parent='mirror_'))]
+    lo=(B-g)^M3.cube((60,60,20)).translate((130,60,71.4)); hi=(B-g)-M3.cube((60,60,20)).translate((130,60,71.6)); return [('mirror_',lo+arm+(hi^M3()),'trim',dict(parent='door_F')),('housing_mirror_',hi,'paint',dict(parent='mirror_')),('glass_mirror_',glass,'mirror',dict(parent='mirror_'))]
 _w=None
 def wheel():
     """17 inch wheel with five oval openings as drawn; returns V, T, N, materials for the left side (mm, about the hub, outside = +y)"""
