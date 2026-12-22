@@ -461,7 +461,7 @@ class Cage:
 
     @staticmethod
     def _clip(line, dom):
-        g = LineString(line).intersection(dom)
+        g = LineString(line).intersection(dom if dom.is_valid else dom.buffer(0))
         g = [g] if g.geom_type == "LineString" else [x for x in g.geoms if x.geom_type == "LineString"]
         return [list(x.coords) for x in g if x.length > 0.05]
 
