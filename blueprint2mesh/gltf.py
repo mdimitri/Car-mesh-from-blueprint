@@ -65,6 +65,8 @@ def write_glb(parts, path, extras=None, paint=None):
             pos = _axes(T[sel].reshape(-1, 3) - p.pivot) / 1000; nor = _axes(N[sel].reshape(-1, 3))
             ax = np.repeat(np.abs(u[sel]).argmax(1), 3); w = T[sel].reshape(-1, 3) / 1000
             uv = np.where((ax == 0)[:, None], w[:, [1, 2]], np.where((ax == 1)[:, None], w[:, [0, 2]], w[:, [0, 1]])) * [1, -1]
+            if m == "plate" and p.extras.get("kind") == "plate":              # a plate texture fills the plate and reads left to right from outside
+                lo, hi = w.min(0), w.max(0); f = (w - lo) / np.maximum(hi - lo, 1e-6); uv = np.c_[f[:, 1] if p.extras["end"] == "front" else 1 - f[:, 1], 1 - f[:, 2]]
             row = np.round(np.c_[pos, nor, uv], 5).astype(np.float32)
             q, inv = np.unique(row, axis=0, return_inverse=True)
             prims.append(dict(attributes=dict(POSITION=add(q[:, :3].copy(), 34962, "VEC3", True), NORMAL=add(q[:, 3:6].copy(), 34962, "VEC3"),

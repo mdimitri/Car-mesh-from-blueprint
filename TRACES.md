@@ -15,6 +15,8 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `Hr`, `Rr` | round lamps drawn inside it, `[v, z, radius]`, with `"t"` for a turn signal; without them the reflectors take the shape of the glass |
 | `soft`, `sm`, `chk` | folding top; even roof curve; ignore frames and aerials above the roof |
 | `ht`, `rt`, `rr` | the turn or reverse cell inside a lamp: `["outer", v]`, `["above", z]`, `["below", z]` |
+| `Go`, `Ro` | openings in the nose and tail as drawn: `p` outline `[[v, z], ...]` (half, from the centre line), `s` slats such as `h4` or `v7`, `m` material |
+| `pt`, `mo`, `noE` | tolerance of the plan outline, roundness of the mirrors, keep the hood edge as traced |
 | `G`, `Gs`, `P`, `PR`, `BF`, `BR` | grille, slats, dark openings front and rear, bumpers |
 | `ws`, `rg`, `hh`, `ld`, `lz`, `lid`, `bed` | windscreen, rear glass, hood width, lid width and lower edge, no lid, pick-up bed `[wall, depth]` |
 | `rs`, `rl`, `mi`, `hd`, `rp`, `sp`, `pf`, `pr` | rub strip, roof rail, mirror, handles, side repeater, spoiler, plates |
@@ -34,3 +36,8 @@ half width over the wheels. `kp` (pixels per cm) and `vc` (centre of the end vie
 | `fe` + `v` | mudguard `[x, z, radius, thickness, from angle, to angle, steps]` |
 | `sh` + `v`, `sr` + `x` | roller shutter on the side or the tail |
 | `at` + `cells` | two-layer lamp `[x, v0, v1, z0, z1]`, cells `head`, `turn`, `tail`, `rev`; `d` = -1 faces forward |
+
+## Extra data in the GLB
+Every moving part has its pivot on its hinge or axle and `extras.anim` with the axis and the opening limit in degrees. Plates are separate nodes with the pivot in the
+centre of the plate, `extras` with width and height, and texture coordinates that fill the plate from 0 to 1. Lamp nodes carry their role (head, fog, turn, tail),
+the end of the car and the direction in which they shine.

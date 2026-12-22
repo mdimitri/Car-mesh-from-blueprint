@@ -17,6 +17,42 @@ def _items(q, end, mat, tag):
     return dict(d, mat=mat, tag=tag)
 
 
+def lamp_area(lamps, end):
+    """The lamps of one end as one area in the front or rear view (v, y)."""
+    out = []
+    for q in lamps:
+        if q["end"] != end: continue
+        if q.get("shape") == "round": out.append(Point(q["center"]).buffer(q["r"]))
+        elif q.get("shape") == "poly": out.append(Polygon(q["points"]).buffer(0))
+        elif q.get("contour") and len(q["contour"]) > 2: out.append(Polygon([*q["contour"], (q["v"][0], q["y"][0]), (q["v"][0], q["y"][1])]).convex_hull)
+    return unary_union(out)
+
+
+def nudged(t: dict, d: float) -> dict:
+    """The same car with its lamp and grille outlines moved up by d cm."""
+    if not d: return t
+    up = lambda ps: [[v, z + d] for v, z in ps]; q = dict(t)
+    for k in ("Hp", "Rp"):
+        if q.get(k): q[k] = up(q[k])
+    for k in ("Go", "Ro"):
+        if q.get(k): q[k] = [{**o, "p": up(o["p"])} for o in q[k]]
+    return q
+
+
+def build_closed(t: dict, g):
+    """Spec and parts. A few plan stations can land so close to a panel edge that the sheet tears there; a slightly coarser plan outline or outlines moved by a few millimetres avoid that."""
+    from .cage import build, check
+    best = err = None
+    for tol, d in ((t.get("pt", .6), 0), (1.0, 0), (.6, .7), (.6, -.7), (1.4, 0), (1.0, .5), (.8, 0), (1.9, 0), (.4, 0), (1.0, -1.0), (1.4, 1.0)):
+        try: s = build_spec({**nudged(t, d), "pt": tol}, g); ps = build(s)
+        except Exception as e: err = err or e; continue
+        bad = sum(not (check(p)["closed"] and check(p)["outward"]) for p in ps)
+        if best is None or bad < best[0]: best = (bad, s, ps)
+        if not bad: break
+    if best is None: raise err
+    return best[1], best[2]
+
+
 def build_spec(t: dict, g) -> dict:
     st = straighten(g, t); m = measure(st, t); L, H, W = t["L"], st["H"], m["W"]
     xs, top = m["xs"].astype(float), m["top"]
@@ -46,6 +82,8 @@ def build_spec(t: dict, g) -> dict:
     E, Cz = [np.array(p, float) for p in t["E"]], [q[1] if isinstance(q, list) else None for q in t["C"]]; C = [q[0] if isinstance(q, list) else q for q in t["C"]]; sedan = len(E) == 6
     names = ["hood_front", "cowl", "roof_front", "roof_rear"] + (["glass_base"] if sedan else []) + ["tail_top"]
     pl = m["plan"]; pm = pl.max()
+    if not cab and len(wh) > 1:                                       # a badly measured top view must not leave the wheels outside the body
+        a, b, r = wh[0][0], wh[-1][0], wh[0][1]; pl = m["plan"] = np.maximum(pl, pm * np.interp(xs, [xs[0], a - r, a, b, b + r, xs[-1]], [.7, .92, .945, .945, .92, .7]))
     bow = lambda s: next((i for i in range(5, 60) if s[i] >= t.get("bk", .86) * pm), 25)
     bf, br = t.get("bow", [bow(pl), bow(pl[::-1])])
     zs, nose, tail = m["zs"].astype(float), m["nose"], m["tail"]
@@ -121,7 +159,7 @@ def build_spec(t: dict, g) -> dict:
     # ---- widths
     w = simplify(np.c_[m["zw"], m["w"]], .55); w = w[(w[:, 0] >= floor - 3)]
     width = [[-float(z), float(v)] for z, v in w[::-1]]; width.append([-float(floor) + 1, width[-1][1]])
-    p = simplify(np.c_[xs, pl], .6); plan = [[float(a), float(b)] for a, b in p]
+    p = simplify(np.c_[xs, pl], t.get("pt", .6)); plan = [[float(a), float(b)] for a, b in p]
     depth_v = W - t.get("tw", 21) - 7
     for a in arches: a["depth_v"] = depth_v
     # ---- side: glass, doors, grid
@@ -210,6 +248,7 @@ def build_spec(t: dict, g) -> dict:
         if t.get("Gv"): spec["grille"]["v"] = spec["grille"]["v2"] = t["Gv"]; spec["grille"].setdefault("panel_v", vt)
     pan = lambda q, end: dict(end=end, y=[-q[2], -q[3]], v=[q[0], q[1]], mat=q[4] if len(q) > 4 else "grille")
     spec["panels"] = [pan(q, "front") for q in t.get("P", [])] + [pan(q, "rear") for q in t.get("PR", [])]
+    spec["shapes"] = [dict(end=e, points=[[v, -z] for v, z in q["p"]], mat=q.get("m", "grille"), slats=q.get("s")) for key, e in (("Go", "front"), ("Ro", "rear")) for q in t.get(key, [])]
     # ---- bumpers follow the body
     for key, name, line, sg in (("BF", "bumper_front", skin["BF"], 1), ("BR", "bumper_rear", skin["BR"], -1)):
         if not t.get(key): continue
@@ -238,7 +277,7 @@ def build_spec(t: dict, g) -> dict:
         spec["handles"] = hs
     gx = min(x for x, _ in t["g"][0]) if t.get("g") else E[1][0] + 10
     mi = t.get("mi", [gx + 9, belt + 9]); mv = t.get("mv", [W + 3, W + 20]); mh = t.get("mh", 6.5)
-    if mi: spec["mirror"] = dict(base=[mi[0], -(belt + .5)], arm_v=0, housing_v=mv, housing_y=[-mi[1] - mh, -mi[1] + mh], x=[mi[0] - 5, mi[0] + 6], mat=t.get("mm", "paint"))
+    if mi: spec["mirror"] = dict(base=[mi[0], -(belt + .5)], arm_v=0, housing_v=mv, housing_y=[-mi[1] - mh, -mi[1] + mh], x=[mi[0] - 5, mi[0] + 6], mat=t.get("mm", "paint"), round=t.get("mo", .55))
     if t.get("rl"):
         q = t["rl"]; x0, x_1 = (q if isinstance(q, list) else (C[2] + 24, C[3] - 8)); n = np.linspace(x0, x_1, 6)
         ez = lambda x: float(np.interp(x, [k["e"][0] for k in o], [-k["e"][1] for k in o])); v = lambda x: half(x, ez(x)) - 5
