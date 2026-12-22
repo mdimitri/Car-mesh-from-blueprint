@@ -338,7 +338,7 @@ class Vehicle:
         for mt in dict.fromkeys(q.get("m", "paint2") for q in t.get("tt", [])):      # second colour or another material: everything inside these outlines becomes parts of its own, with a clean edge
             tone = M3()
             for q in t["tt"]:
-                if q.get("m", "paint2") == mt: tone += s.pr(poly_(q["p"]), q.get("v", "side"), *((-9, 400) if q.get("v", "side") == "side" else (-20, 70) if q["v"] == "front" else (60, 400) if q["v"] == "top" else (L - 70, L + 20)))
+                if q.get("m", "paint2") == mt: tone += s.pr(poly_(q["p"]), q.get("v", "side"), *(q["x"] if "x" in q else (-9, 400) if q.get("v", "side") == "side" else (-20, 70) if q["v"] == "front" else (60, 400) if q["v"] == "top" else (L - 70, L + 20)))
             for n, M in [*pan.items(), ("body", B)]:
                 a = M ^ tone
                 if (a ^ s.shell(0, .5)).volume() < 20: continue

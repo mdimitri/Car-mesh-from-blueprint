@@ -43,7 +43,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `tp` | lower body drawing in towards an end, `[x where it starts, x where it is complete, [[z, inset], ...]]` |
 | `lp`, `lb`, `lx` | edge of the tail lid in the rear view as traced `[[v, z], ...]`; square lid `[half width, z0, z1]`; x of its upper edge |
 | `lines` | thin parts lying on the skin: path `l` in view `v`, width `w`, thickness `o`, material `m`, panel `on`, `lod` `hi` or `lo` |
-| `tt` | second paint colour inside these outlines, view `v` and polygon `p`, or another material `m` such as `soft` |
+| `tt` | second paint colour inside these outlines, view `v` and polygon `p` (with `v="front"` and `x=[from, to]` also for the tail), or another material `m` such as `soft` |
 | `ap`, `wp`, `wx`, `bl`, `rc` | arch outline that is not round (by number); windscreen post half width; windscreen widths exactly as traced; indicators in the front bumper `[v0, v1, z0, z1]`; inner upper cell of the tail lamp `[v, z]` |
 | `cp`, `er`, `lim`, `lamr`, `lame`, `crn`, `rsl`, `bw`, `wh_w` | roof crown exponent; side edge straight between its points; how far the drawn centre line may leave the traced one; stiffness of centre and edge line; rounding of its bends; rear window frame width; how far a chrome bumper reaches round; white wall radius |
 | `hp`, `hr`, `hs` | hood that wraps round the wings: outline in the front view, rear edge in the top view `[[x, v], ...]`, parts taken off in the side view |
