@@ -512,10 +512,14 @@ class Vehicle:
         """one upright plate on the centre line behind each pair of wheel arches: without it one looks through both arches to the other side"""
         if s.S.cab or s.spec.get("axles"): return []
         V, T = [], []
-        for a in s.spec["arches"]:
+        for i, a in enumerate(s.spec["arches"]):
+            ap = (s.t.get("ap") or {}).get(str(i))                      # a traced arch may reach higher than the round one
             if any(Polygon(q).buffer(0).contains(Point(a["axle"][0], -a["axle"][1] + a["b"])) for q in s.t.get("cut") or []): continue      # no body here
-            x, z = a["axle"][0], -a["axle"][1]; r_ = max(a["a"], a["b"]) + 6; x0, x1 = max(x - r_, 16), min(x + r_, s.xe - 22); z0, z1 = s.S.floor + 1, z + a["b"] + 1; k = len(V)
+            x, z = a["axle"][0], -a["axle"][1]; r_ = max(a["a"], a["b"]) + 6; x0, x1 = max(x - r_, 16), min(x + r_, s.xe - 22); z0, z1 = s.S.floor + 1, max([z + a["b"], *(q[1] for q in ap or [])]) + 1; k = len(V)
             V += [(x0, 0, z0), (x1, 0, z0), (x1, 0, z1), (x0, 0, z1)]; T += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
+        if len(V) == 8:                                                  # and one across the car: from a front arch one looks out at the rear arch on the other side
+            x = (V[0][0] + V[1][0] + V[4][0] + V[5][0]) / 4; y, z0, z1 = s.half(x, V[0][2] + 6) - 6, V[0][2], max(V[2][2], V[6][2]); k = len(V)
+            V += [(x, -y, z0), (x, y, z0), (x, y, z1), (x, -y, z1)]; T += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
         V = s.mm(np.array(V, float)); T = np.array(T); p = Part("inner_screen", V, T, ["underbody"] * len(T), tuple(V.mean(0)), "body"); p.N = np.repeat(K.unit(K.facen(V, T))[:, None], 3, 1); p.ok = True; return [p]
     def piece_full(s, d, lv):
         k = "full" + ("L" if s.low else "")
