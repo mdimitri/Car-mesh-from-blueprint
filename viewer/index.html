@@ -49,6 +49,11 @@
   #cStats div { display:flex; flex-direction:column; }
   #cStats b { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
   #cStats span { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); }
+  #sketch { position:fixed; right:16px; bottom:56px; width:min(440px,34vw); background:#fff; border:1px solid var(--line); border-radius:10px; padding:6px; box-shadow:0 8px 30px #0009; display:none; cursor:zoom-in; }
+  #sketch.big { width:min(1000px,62vw); cursor:zoom-out; }
+  #sketch img { width:100%; display:block; border-radius:6px; }
+  #sketch .cap { font-size:11px; color:#556; padding:4px 2px 0; letter-spacing:.08em; text-transform:uppercase; }
+  #sketchNone { color:#556; padding:24px; text-align:center; font-size:13px; }
   #hint { position:fixed; right:16px; bottom:12px; text-align:right; color:var(--dim); font-size:12px; text-shadow:0 1px 2px #000; }
   #hud { position:fixed; right:16px; bottom:30px; color:var(--dim); font-size:12px; text-align:right; text-shadow:0 1px 2px #000; }
   #empty { position:fixed; left:276px; right:0; top:50%; text-align:center; color:var(--dim); display:none; }
@@ -93,6 +98,7 @@
     <input type="color" id="paint2" value="#1fb58f" title="Second colour (chameleon)"></label>
   <div class="seg" id="smooth"><button data-s="flat">Flat</button><button data-s="auto" class="on">Auto</button><button data-s="smooth">Smooth</button></div>
   <label class="ctl" id="accentCtl" style="display:none">Accent <input type="color" id="accent" value="#ffffff"></label>
+  <button id="sketchBtn">Sketch</button>
   <button id="lightBtn">Light</button>
   <button id="reset">Reset view</button>
   <button id="full">Fullscreen (F)</button>
@@ -106,9 +112,10 @@
 </div>
 <div id="tip"></div>
 <div id="card"><div id="cBrand"></div><div id="cModel"></div><div id="cYear"></div><div id="cIdx"></div><div id="cStats"></div></div>
+<div id="sketch"><img id="sketchImg" alt="technical drawing"><div id="sketchNone" style="display:none">No source drawing found for this model</div><div class="cap">Source drawing — click to enlarge</div></div>
 <div id="hint">Drag: orbit · Right-drag: pan · Wheel: zoom · Click doors, hood, trunk, mirrors, wheels, lights</div>
 <div id="hud"></div>
 <div id="empty">No vehicles in the library yet — showing the built-in demo car.</div>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

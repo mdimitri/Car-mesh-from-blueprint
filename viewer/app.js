@@ -143,6 +143,7 @@ async function showVehicle(entry) {
   applyNormals();
   applyShading();
   applyFinish();
+  showSketch(entry);
   showCard(entry, new THREE.Box3().setFromObject(root));
   const known = (state.list || []).filter((v) => v.tris);
   const avg = known.length ? Math.round(known.reduce((t, v) => t + v.tris, 0) / known.length) : 0;
@@ -151,6 +152,16 @@ async function showVehicle(entry) {
   document.querySelectorAll('.veh').forEach((e) => e.classList.toggle('sel', e.dataset.id === entry.id));
 }
 
+function showSketch(entry) {
+  const img = $('sketchImg');
+  if (entry.sketch) { img.src = entry.sketch; img.style.display = ''; $('sketchNone').style.display = 'none'; }
+  else { img.removeAttribute('src'); img.style.display = 'none'; $('sketchNone').style.display = ''; }
+}
+function setSketch(on) {
+  $('sketch').style.display = on ? 'block' : 'none';
+  $('sketchBtn').classList.toggle('on', on);
+  try { localStorage.setItem('sketch', on ? '1' : '0'); } catch (e) {}
+}
 function showCard(entry, box) {
   const size = box.getSize(new THREE.Vector3());
   let model = entry.name || '', year = '';
@@ -482,6 +493,10 @@ $('smooth').addEventListener('click', (e) => {
   document.querySelectorAll('#smooth button').forEach((b) => b.classList.toggle('on', b === e.target));
   applyNormals(); applyShading();
 });
+$('sketchBtn').onclick = () => setSketch($('sketch').style.display !== 'block');
+$('sketch').onclick = () => $('sketch').classList.toggle('big');
+let sketchPref = '1'; try { sketchPref = localStorage.getItem('sketch') ?? '1'; } catch (e) {}
+setSketch(sketchPref === '1');
 $('lightBtn').onclick = (e) => {
   const on = $('lightPanel').style.display !== 'block';
   $('lightPanel').style.display = on ? 'block' : 'none';
@@ -555,7 +570,7 @@ async function main() {
   };
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  $('hud').textContent = 'viewer v5 · GPU: ' + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown');
+  $('hud').textContent = 'viewer v6 · GPU: ' + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown');
   let list = await loadManifest();
   $('empty').style.display = list.length ? 'none' : 'block';
   if (!list.length) list = [{ id: 'demo', name: 'Demo hatchback', demo: true, sub: 'built-in placeholder', brand: 'Demo' }];

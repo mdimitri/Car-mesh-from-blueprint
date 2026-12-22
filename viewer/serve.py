@@ -5,6 +5,7 @@ import http.server, json, os, sys, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "output"))
+INPUT = os.path.abspath(os.path.join(LIB, "..", "input"))
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
 
 BRANDS = ["Alfa Romeo", "Land Rover", "Mercedes-Benz", "Mercedes", "Volkswagen", "Audi", "Volvo", "Zastava", "BMW", "Ford", "Fiat",
@@ -46,6 +47,15 @@ def glb_extras(path):
     except Exception:
         return {}
 
+IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
+def find_sketch(stem):
+    """Source drawing for a model: input/<stem>.<img> or input/auto/<stem>.<img> (relative path) or None."""
+    for sub in ("", "auto"):
+        for e in IMG_EXT:
+            p = os.path.join(INPUT, sub, stem + e)
+            if os.path.isfile(p): return (sub + "/" if sub else "") + stem + e
+    return None
+
 def tail_of(stem):
     t = stem.split("__", 1)[1] if "__" in stem else stem
     return re.sub(r"^\d{4}-", "", t)
@@ -86,7 +96,8 @@ class H(http.server.SimpleHTTPRequestHandler):
                         if "name" not in meta and ex.get("title"): meta["name"] = ex["title"]
                         if "brand" not in meta and ex.get("brand"): meta["brand"] = ex["brand"]
                         tris = ex.get("_tris")
-                        vehicles.append({"tris": tris, "id": rel, "file": rel, "url": "/lib/" + urllib.parse.quote(rel),
+                        sk = find_sketch(os.path.splitext(f)[0])
+                        vehicles.append({"tris": tris, "sketch": ("/sketch/" + urllib.parse.quote(sk)) if sk else None, "id": rel, "file": rel, "url": "/lib/" + urllib.parse.quote(rel),
                                          "name": meta.get("name", pretty(os.path.splitext(f)[0])),
                                          "brand": meta.get("brand", brand_of(os.path.splitext(f)[0])),
                                          "sub": meta.get("sub", "")})
@@ -94,6 +105,15 @@ class H(http.server.SimpleHTTPRequestHandler):
             body = json.dumps({"vehicles": vehicles}).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+        if path.startswith("/sketch/"):
+            rel = urllib.parse.unquote(path[8:])
+            full = os.path.abspath(os.path.join(INPUT, rel))
+            if not full.startswith(INPUT + os.sep) or not os.path.isfile(full) or not full.lower().endswith(IMG_EXT):
+                self.send_error(404); return
+            data = open(full, "rb").read()
+            ctype = "image/png" if full.lower().endswith(".png") else "image/jpeg"
+            self.send_response(200); self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         if path.startswith("/lib/"):
             rel = urllib.parse.unquote(path[5:])
             full = os.path.abspath(os.path.join(LIB, rel))
