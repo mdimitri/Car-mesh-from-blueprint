@@ -37,6 +37,7 @@ yv     = cur([(0,39),(19,44.5),(112,67),(140,74)])
 Zwind  = cur([(60,72),(103.5,95.6),(110,98.9),(120,104.5),(130,110),(140,115.4),(150,120.8),(160,126),(170,130.8),(180,135),(200,142)])
 Zroof  = cur([(150,130),(170,134),(180,136.2),(190,138.5),(200,140.4),(210,142),(220,143.3),(240,144.7),(265,145.1),(290,144.7),(320,143.6),(340,142.5),(358,141.2),(380,139)])
 
+SIMPLE = [False]                                                   # lowest level: leaves out the lines too fine for its triangles
 def field(x, y, z):
     """Roughly the distance to the skin in cm, negative inside."""
     y = np.abs(y); p = P0((x, np.minimum(y, 103)))
@@ -46,13 +47,13 @@ def field(x, y, z):
     off = side * (1 - wf) * (1 - wr) + S_f(zf) * wf + (S_r(z) + (side - S_r(z)) * step(z, 63, 82)) * wr
     # arches: a raised lip round the opening and the soft shoulder over it
     for cx in (87., 343.):
-        r = np.hypot(x - cx, z - 31.5); off = off - .9 * (1 - step(r, 38.6, 41.6)) * step(z, 14, 30) - .6 * (1 - step(r, 41, 54)) * step(z, 30, 46)
+        r = np.hypot(x - cx, z - 31.5); off = off - (0 if SIMPLE[0] else .9) * (1 - step(r, 38.6, 41.6)) * step(z, 14, 30) - (1.1 if SIMPLE[0] else .6) * (1 - step(r, 41, 54)) * step(z, 30, 46)
     m = lambda a, b, s: step(z, a - s, a + s) * (1 - step(z, b - s, b + s))
-    off = off - .9 * m(31.3, 40, .9) * step(x, 131, 141) * (1 - step(x, 288, 300)) - 1.3 * m(18, 25, .8) * step(x, 124, 130) * (1 - step(x, 292, 296))        # door moulding, sill
+    off = off - (0 if SIMPLE[0] else .9) * m(31.3, 40, .9) * step(x, 131, 141) * (1 - step(x, 288, 300)) - 1.3 * m(18, 25, .8) * step(x, 124, 130) * (1 - step(x, 292, 296))        # door moulding, sill
     sl = np.sqrt(1 + (.55 * step(ze, 0, 6)) ** 2); f = (p + off) / sl
     dx = 17 * (y / 68) ** 2.3; hood = Zhood(x) - crown(x) * (y / 67) ** 2.2 - .10 * np.logaddexp(0, (y - yv(x)) * 1.2) / 1.2 * step(x, 12, 30)
     wind = Zwind(x - dx * (1 - .55 * step(z, 96, 135))) ; roof = Zroof(x) - 3.2 * (y / 51) ** 2
     # hood or glass whichever is higher, under the roof
     fh = (z - hood) / 1.05; fw = (z - wind) / 1.14; top = smax(smin(fh, fw, 1.2), (z - roof), 5)
-    f = smax(f, top, np.where(x < 112, 5., 7.) + 3 * (1 - step(x, 30, 80)))
+    f = smax(f, top, 5. + 2 * step(x, 90, 135) + 3 * (1 - step(x, 30, 80)))
     xr = x - Xr(z) + bulge(y); return smax(f, xr / np.where(z > 100, 1.3, 1.0), 4 + 2 * step(z, 100, 106))
