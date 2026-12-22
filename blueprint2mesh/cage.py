@@ -155,7 +155,7 @@ class Cage:
     def lamp_side(self, q):
         """The part of a lamp that runs round the corner, in the side view."""
         e = [tuple(self.E[i]) for i in self.rows(q["end"], q["y"])]; wy = q.get("wrap_y", q["y"])
-        poly = Polygon(e + [(q["wrap"][1], wy[1]), (q["wrap"][0], wy[0])]).buffer(0); full = Polygon([tuple(p) for p in self.E]).buffer(0)
+        poly = Polygon(e + ([tuple(p) for p in q["side"]] if q.get("side") else [(q["wrap"][1], wy[1]), (q["wrap"][0], wy[0])])).buffer(0); full = Polygon([tuple(p) for p in self.E]).buffer(0)
         poly = poly.intersection(full); poly = max(getattr(poly, "geoms", [poly]), key=lambda k: k.area)
         return poly if poly.area > 1 and hasattr(poly, "exterior") else Polygon()   # the lamp ends before the corner
 
@@ -342,8 +342,11 @@ class Cage:
             i0, i1 = self.idx[h.get("from", "roof_rear")], self.idx[h.get("to", "tail_ridge")]
             low = self.idx[h["narrow_from"]] if "narrow_from" in h else 999; ua = U[i0] + 2
             if "x0" in h: ua = float(np.interp(h["x0"], self.C[i0:i1 + 1, 0], U[i0:i1 + 1])); i0 = int(np.searchsorted(U, ua, side="right")) - 1
+            nar = h.get("narrow"); cor = [(U[i1], nar if i1 >= low else self.ye[i1] - h["inset"])]
+            if "side" in h:                                          # lower corner as drawn in the rear view
+                v0, v1, y0 = h["side"]; nar = max(nar, v0); u0 = min(max(self.u_at("tail_ridge", "tail_bottom", y0), U[low] + 1 if low < 999 else 0), U[i1] - 6); cor = [(u0, v0), (U[i1] - 3.5, v1), (U[i1], v1 - 3.5)]
             reg.append((Polygon([(ua, 0)] + [(ua, self.width_at(ua) - h["inset"])]
-                                + [(U[i], h["narrow"] if i >= low else self.ye[i] - h["inset"]) for i in range(i0 + 1, i1 + 1)] + [(U[i1], 0)]), None, lid))
+                                + [(U[i], nar if i >= low else self.ye[i] - h["inset"]) for i in range(i0 + 1, i1) if U[i] < cor[0][0] - .5] + cor + [(U[i1], 0)]).buffer(0), None, lid))
         if s.get("rear_glass"):
             rg = s["rear_glass"]; base = "glass_base" if "glass_base" in self.idx else "tail_top"
             a, b = self.u_at("roof_rear", base, rg["top"]), self.u_at("roof_rear", base, rg["bottom"])
@@ -358,7 +361,15 @@ class Cage:
         hd = s["hood"]["half"] if s.get("hood") else None
         if hd:
             i0, i1 = self.idx["hood_front"], self.idx[s["hood"].get("to", "cowl")]
-            reg.append((Polygon([(U[i0], 0)] + [(U[i], hd[0]) for i in range(i0, i1)] + [(U[i1] - 2, hd[1]), (U[i1] - 2, 0)]),
+            if s["hood"].get("side"):                                # shut line as drawn in the front view, down to the grille and the lamps
+                sd, yf, ue = s["hood"]["side"], s["hood"]["front"], U[self.idx["cowl"]] - 4.5
+                pts = [(self.u_view("front", k * sd[0][0], yf), k * sd[0][0]) for k in (0, .5, 1)]
+                for v, y in sd:
+                    u = max(self.u_view("front", v, y), pts[-1][0] + .5)
+                    if u < ue - 3: pts.append((u, min(v, self.width_at(u) - 3)))
+                pts += [(ue, min(sd[-1][0], self.width_at(ue) - 3)), (ue, 0)]
+                q = Polygon(pts).buffer(0); reg.append((max(getattr(q, "geoms", [q]), key=lambda k: k.area), None, "hood"))
+            else: reg.append((Polygon([(U[i0], 0)] + [(U[i], hd[0]) for i in range(i0, i1)] + [(U[i1] - 2, hd[1]), (U[i1] - 2, 0)]),
                         None, "hood"))
         at = {"front": lambda y: self.u_at("nose_bottom", "hood_front", y), "rear": lambda y: self.u_at("tail_top", "rear_bottom", y)}
         g = s.get("grille")
@@ -401,7 +412,9 @@ class Cage:
         near = [r[0] for r in reg if r[2] in ("lamp_F", "lamp_R")]
         if near:                                                     # hood and lid stay clear of the lamps
             near = unary_union(near).buffer(.8, join_style="mitre"); trim = lambda q: max(getattr(q, "geoms", [q]), key=lambda k: k.area)
-            reg = [(trim(q.difference(near).buffer(-.6, join_style="mitre").buffer(.6, join_style="mitre")), m, t) if t in ("hood", "hatch", "trunk") and q.distance(near) < .1 else (q, m, t) for q, m, t in reg]
+            hole = [q for q, m, t in reg if m not in (None, "glass", "trim") and t is None and q.bounds[0] < U[self.idx["cowl"]]] if hd and s["hood"].get("side") else []
+            both = unary_union([near, *[q.buffer(.8, join_style="mitre") for q in hole]])
+            reg = [(trim(q.difference(both if t == "hood" else near).buffer(-.6, join_style="mitre").buffer(.6, join_style="mitre")), m, t) if t in ("hood", "hatch", "trunk") and q.distance(both if t == "hood" else near) < .1 else (q, m, t) for q, m, t in reg]
 
         def strip(p):
             x, v, y = self.lift(*p)
@@ -592,7 +605,7 @@ def split_panel(B: Builder, tag: str, thick: float, gap: float = 2.5, back="unde
     # the slab itself, pulled in a little so a shut line shows
     P = V[used].copy()
     T = np.roll(R, -1, 0) - np.roll(R, 1, 0)
-    inw = np.cross(RN, T); inw /= np.linalg.norm(inw, axis=1)[:, None]
+    inw = np.cross(RN, T); inw /= np.maximum(np.linalg.norm(inw, axis=1), 1e-9)[:, None]
     for k, i in enumerate(loop):
         P[mp[i]] += inw[k] * gap
     front = P[[mp[i] for i in loop]]
@@ -804,7 +817,8 @@ def wheel(R, rim, w, seg=18, spokes=0):
     h = w / 2
     prof = [(0, .30 * h, "rim"), (.26 * R, .30 * h, "rim"), (.30 * R, .05 * h, "rim_dark"), (rim * .86, .30 * h, "rim"), (rim, .86 * h, "tire"),
             (.93 * R, h, "tire"), (R, .72 * h, "tire"), (R, -.72 * h, "tire"), (.93 * R, -h, "tire"), (rim, -.8 * h, "underbody"), (0, -.5 * h, None)]
-    if spokes: seg = 4 * spokes                                      # alloy: dark gaps between the spokes
+    m = max(1, int(np.ceil(18 / (4 * spokes)))) if spokes else 1      # alloy: dark gaps between the spokes; with few spokes each one takes several steps, so that the tyre stays round
+    if spokes: seg = 4 * spokes * m
     V, F, M = [], [], []
     rows = []
     for r, y, _ in prof:
@@ -817,7 +831,7 @@ def wheel(R, rim, w, seg=18, spokes=0):
             j = (i + 1) % seg
             for t in ((rows[a][i], rows[a + 1][i], rows[a + 1][j]), (rows[a][i], rows[a + 1][j], rows[a][j])):
                 if len(set(t)) == 3:
-                    F.append(t); M.append(("rim" if i % 4 < 2 else "rim_dark") if spokes and a in (1, 2) else prof[a][2])
+                    F.append(t); M.append(("rim" if i // m % 4 < 2 else "rim_dark") if spokes and a in (1, 2) else prof[a][2])
     V, F = orient(np.array(V, float), np.array(F))
     return V, F, M
 

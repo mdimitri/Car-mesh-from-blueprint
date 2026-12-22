@@ -13,6 +13,10 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `g`, `d`, `dn` | side windows; door edges (x at the belt, x at the sill); door names |
 | `H`, `T`, `FG`, `R`, `RT`, `RR` | head, turn, fog, tail, rear turn and reverse lamps: `[v, z, radius]`, `[v0, v1, z0, z1]`, or `[v, v, z0, z1, z0, z1, x0, x1]` when it runs round the corner |
 | `Hp`, `Rp` | outline of the head and tail lamp as drawn in the front and rear view, `[[v, z], ...]` |
+| `Hs`, `Rs`, `Ts`, `Fs` | outline of the head, tail, turn and fog lamp as drawn in the **side view**, `[[x, z], ...]`; the lamp then runs round the corner exactly as drawn |
+| `Tp`, `Fp` | outline of the turn lamp, and list of outlines of the fog lamps, in the front view |
+| `HL` | shut line of the hood in the front view: `[z of the front edge, [[v, z], ...]]`, from the lamp up to the windscreen |
+| `TL` | lower corner of the tailgate: `[v under the lamp, v at the lower edge, z under the lamp]` |
 | `Hr`, `Rr` | round lamps drawn inside it, `[v, z, radius]`, with `"t"` for a turn signal; without them the reflectors take the shape of the glass |
 | `soft`, `sm`, `chk` | folding top; even roof curve; ignore frames and aerials above the roof |
 | `ht`, `rt`, `rr` | the turn or reverse cell inside a lamp: `["outer", v]`, `["above", z]`, `["below", z]` |
