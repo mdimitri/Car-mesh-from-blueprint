@@ -171,6 +171,9 @@ def measure(st, t):
         for e in (slice(0, 4), slice(None, -5, -1)):                  # the outline closes at both ends: no width there is not a gap in the drawing
             v = p[e]; ok = np.where(v < 115)[0]; v[:ok[0] if len(ok) else 4] = 0 if not len(ok) else .93 * v[ok[0]]
         p = med(p, 9) if len(p) < 40 else np.r_[p[:3], med(p, 9)[3:-3], p[-3:]]
+        gap = (p >= 114) | (p < 2); gap[[0, -1]] = False
+        if (gap | (p < .6 * wide)).mean() > .06 and (~gap).sum() > 40:                     # the top view has no closed outline there: the usual shape of a car
+            u = np.percentile(p[~gap], 85); gap |= (p < .6 * u) & (xs > 8) & (xs < L - 8); p = np.where(gap, u * np.interp(xs, [0, 6, 14, 30, 70, L - 70, L - 25, L - 8, L], [.6, .8, .88, .94, 1, 1, .95, .88, .7]), p)
         cw = t["E"][1][0]; p = _runs(xs.astype(float), p, cw - 8, cw + 62, .004); p = bulge(xs, np.minimum(p, np.percentile(p, 90))); p = np.maximum(p * wide / p.max(), .76 * wide)
     else:
         p = wide * np.interp(xs, [0, 6, 14, 30, 70, L - 70, L - 25, L - 8, L], [.6, .8, .88, .94, 1, 1, .95, .88, .7])

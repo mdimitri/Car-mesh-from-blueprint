@@ -20,6 +20,8 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `Hr`, `Rr` | round lamps drawn inside it, `[v, z, radius]`, with `"t"` for a turn signal; without them the reflectors take the shape of the glass |
 | `soft`, `sm`, `chk` | folding top; even roof curve; ignore frames and aerials above the roof |
 | `ht`, `rt`, `rr` | the turn or reverse cell inside a lamp: `["outer", v]`, `["above", z]`, `["below", z]` |
+| `rb` | pale band across a tail lamp, `[z0, z1]` |
+| `gr` | windows in the slope of the roof, outlines in the side view |
 | `Go`, `Ro` | openings in the nose and tail as drawn: `p` outline `[[v, z], ...]` (half, from the centre line), `s` slats such as `h4` or `v7`, `m` material |
 | `lip` | how far (cm) the rear edge of the boot lid may stand out over the tail below it; also keeps the front edge of the hood from standing out over the nose |
 | `pt`, `mo`, `noE` | tolerance of the plan outline, roundness of the mirrors, keep the hood edge as traced |

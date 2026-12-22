@@ -11,7 +11,9 @@ Lengths are centimetres on the real vehicle unless stated otherwise.
    round the corner runs round the corner, a wheel gets the number and shape of openings that are drawn.
 2. **One smooth body.** The body is a continuous curved surface with the creases that are drawn, not a set of flat bands.
    Reflections must run without dents, steps, pinches or facets across hood, roof, doors and corners.
-3. **Closed parts.** Every part is a closed volume with its faces outward. No holes, no loose sheets.
+3. **Only faces that can be seen.** Parts are built as closed volumes with their faces outward, and closed is checked. Then the faces
+   that can never be seen from outside are left out: door insides, pocket floors, backs of panes. The game draws back faces black, so an
+   open door looks the same and the triangles go where they show.
 4. **Flat, plain underside.** No detail below the floor line, no triangles spent there.
 5. **Separate moving parts with pivots:** doors (front edge), hood (rear edge), tailgate or trunk lid (upper edge), mirrors,
    wheels (hub: spin, steer at the front, suspension travel). Opening limits are in the file.
@@ -20,7 +22,7 @@ Lengths are centimetres on the real vehicle unless stated otherwise.
    **Never** a cone, funnel or loudspeaker-like insert.
 7. **Material-ready:** `paint`, `underbody`, `glass`, `trim`, `lens`, `headlight_lens`, `indicator_lens`,
    `taillight_lens`, `reverse_lens`, `reflector`, `chrome`, `grille`, `slat`, `plate`, `mirror`, `tire`, `rim`, `rim_dark`.
-   Paint is only on faces of the outer skin. Gaps, pockets and door insides are `underbody`.
+   Paint is only on faces of the outer skin. Gaps and pockets are `underbody`.
 8. **Missing views are estimated** from the views that exist and from the same body type, and reported as estimated.
 
 ## 2. The four levels
@@ -105,6 +107,7 @@ If it is under, give to the outline first, then to wheel arches and lamps.
 1. **Measure the sheet.** Turn each view nose-left, scale by the real length, read the roof line, nose and tail profiles, half width by
    height and by length, wheel centres and radii. Check that front, rear and top view agree on width and height.
 2. **Trace** what a program cannot tell apart: windows, shut lines, lamps in the side view *and* the end view, grilles, creases, plates (`TRACES.md`).
+   The general program for all vehicles is `blueprint2mesh/lod/`; the Golf VI has its own in `blueprint2mesh/golf6/`.
 3. **True surface.** One smooth function gives the distance to the skin anywhere: the plan outline, moved inward by the
    height profiles of side, nose and tail; cut from above by hood, windscreen and roof with their crown; blended with the
    radius drawn at each edge; arches and creases added. There must be no jump in it anywhere: a jump shows as a pinch in the paint.
@@ -121,7 +124,8 @@ If it is under, give to the outline first, then to wheel arches and lamps.
 
 ### By program, each level, all must pass
 - triangle total inside the allowed range
-- every part closed and facing outward
+- every part closed and facing outward before the hidden faces are taken out
+- centre of the front and rear view on the mirror axis (`tools/axis.py`): a dimension line beside the car shifts it
 - same part names and pivots as MAX (seals, aerial and badge bases may be missing in HIGH and MEDIUM)
 - outline in side, front, rear and top view within the limit of section 2
 - wheels stand on the ground, are round and centred in their arches, and do not touch the body
@@ -132,7 +136,7 @@ Look at the side, front, rear and top laid over the drawing, then at three-quart
 1. Would somebody name the car from the render alone? If not, what is missing?
 2. **Face:** lamp outline, size, slant and distance from the grille; grille height; bumper openings.
 3. **Lamps from the side:** how far they run back, where the tip ends.
-4. **Tail:** lamp outline, lid shut line, bumper edge, plate position, rear window corners.
+4. **Tail:** lamp outline (does it run up the rear pillar? then it is traced to its top, and the lid is cut beside it), lid shut line, bumper edge, plate position, rear window corners.
 5. **Glass:** pillar thickness, window line, corner radii, windscreen slope.
 6. **Hood and roof:** slope, crown, where the hood ends, sharpness of its edges.
 7. **Stance:** wheel size, gap in the arch, overhangs, ground clearance.
@@ -146,6 +150,11 @@ Look at the side, front, rear and top laid over the drawing, then at three-quart
 - A fault seen on two vehicles is fixed in the program, not in the trace, and the vehicles already done are rebuilt.
 
 ## 7. Known traps
+- Lamps traced by habit as a box at bumper height: many hatchbacks and vans carry them up the rear pillar. Run `tools/lamps.py` for front and
+  rear and look at every outline over the drawing before building.
+- A front or rear view measured off centre: lamps, grille and widths all move sideways. `tools/axis.py` finds it, `cx` corrects it.
+- Gaps in the outline of the top view: the corners cave in. The gaps are filled with the usual plan shape; look at the corners from above.
+- A thin part that vanishes when simplified: take it as it is.
 - Skin showing through a pane or lamp at HIGH and MEDIUM: raise the plate, do not add triangles.
 - A dark triangle in the paint: a skin face counted as a gap; correct the paint rule.
 - Jagged line beside a gap: a sliver of skin between two cuts; let the cuts overlap.

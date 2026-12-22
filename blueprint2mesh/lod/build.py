@@ -291,7 +291,7 @@ class Vehicle:
         """one part with about n triangles (its half): V, T, normals, materials, cut on the centre line"""
         k = "full" + ("L" if s.low else "")
         if k not in d:
-            d[k] = K.half_of(d["M"].simplify(lv["tol"] if d["mat"] in ("skin", "body") else .04))
+            d[k] = K.simple_half(d["M"], lv["tol"] if d["mat"] in ("skin", "body") else .04)
         V, T, cen = d[k]; sk = d["mat"] in ("skin", "body"); f = s.f
         n = int(n) if n else len(T); lean = 1.
         if sk:
@@ -307,14 +307,14 @@ class Vehicle:
             for a in lv["ang"]: V, T = K.split(V, T, f, a, 2., n - len(T)); T = K.flip(V, T, f)
         elif n < len(T) and not (s.low and d["n"].startswith("bumper")):
             for tol in (.12, .2, .3) if s.low else ():
-                v, t_, c_ = K.half_of(d["M"].simplify(tol))
+                v, t_, c_ = K.simple_half(d["M"], tol)
                 if len(t_) < 4: break
                 V, T, cen = v, t_, c_
                 if len(T) <= 1.1 * n: break
             if len(T) > 1.1 * n: V, T = K.reduce(V, T, n, cen, None, .4, .35)
         if len(T) > 1.5 * n + 20 and not d['n'].startswith('bumper'):                                       # a shape the reduction gives back unchanged: thin it out evenly instead
             for tol in (.1, .2, .4, .7, 1.1, 1.7, 2.5) if sk else (.1, .2, .4, .6, .9):
-                v, t_, c_ = K.half_of(d["M"].simplify(tol))
+                v, t_, c_ = K.simple_half(d["M"], tol)
                 if len(t_) < 4: break
                 V, T, cen = v, t_, c_
                 if len(T) <= 1.25 * n: break
@@ -381,7 +381,7 @@ class Vehicle:
         return s.parts(R) + wh + extra
     def piece_full(s, d, lv):
         k = "full" + ("L" if s.low else "")
-        if k not in d: d[k] = K.half_of(d["M"].simplify(lv["tol"]))
+        if k not in d: d[k] = K.simple_half(d["M"], lv["tol"])
 
     # ------------------------------------------------ parts in the GLB frame
     def mm(s, V): return np.c_[(s.x0 - V[:, 0]) * 10, V[:, 1] * 10, V[:, 2] * 10]

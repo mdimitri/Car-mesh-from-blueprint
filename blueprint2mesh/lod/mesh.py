@@ -128,6 +128,11 @@ def half_of(M):
     return V, T, cen
 
 
+def simple_half(M, tol):
+    """half_of the simplified solid; a very thin part that vanishes when simplified is taken as it is"""
+    q = M.simplify(tol); return half_of(M if q.is_empty() else q)
+
+
 def unchord(V, T):
     """an edge inside the part must not lie in the centre plane, or the two halves would share it: it gets a middle vertex just off the plane"""
     for _ in range(3):
