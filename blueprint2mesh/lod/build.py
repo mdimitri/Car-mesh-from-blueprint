@@ -258,6 +258,7 @@ class Vehicle:
             xb = max(at["roof_front"]["c"][0], at["roof_front"]["e"][0]) + 25; wr = t.get("wr", (3.2, 3.2)); s.WS = end_pane(zt, zb, top_h, bot_h, xc["c"][0] - 40, xb, (1.5, dr), wr[0]); rf = at["roof_front"]["c"]
             if "hood_rear" in at and not t.get("wr") and xc["c"][1] - rf[1] < 2.2 * (rf[0] - xc["c"][0]):      # a sloping windscreen starts at the line drawn from above
                 w0 = end_pane(zt, zb, top_h, bot_h + 1., xc["c"][0] - 40, xb, (1.5, dr + 14), wr[0]); cl = curve(xc["c"][0], xc["e"][0], hwc, .8); cl = poly_([*cl, (cl[-1][0], W + 40), (L, W + 40), (L, -9), (cl[0][0], -9)]); s.WS = lambda g: w0(g) ^ s.pr(cl, "top", 0, H + 60, g); zb_w = zb + 25
+            if t.get("wc"): w2 = s.WS; cw = poly_([(-90, -9), *[(x, y) for x, y in ([t["wc"][0][0], -9], *t["wc"])], (t["wc"][-1][0], W + 60), (-90, W + 60)]); s.WS = lambda g: w2(g) - s.pr(cw, "top", 0, H + 60, -g if g else 0)      # lower edge as drawn from above
             if t.get("wp"): w1 = s.WS; s.WS = lambda g: w1(g) - box3(-99, 999, -9, t["wp"] - g, 0, 999)      # a post in the middle
             pane(None, s.WS, "windscreen", 1.3)
         if rg: n = hat["name"] if hat else None; zt, zb = -rg["top"], -rg["bottom"]; rl = cen("roof_rear", "glass_base" if "glass_base" in at else "tail_top"); re_ = sorted((-e[1], s.half(e[0], -e[1])) for _, e in rl); rw = lambda z: float(np.interp(z, *zip(*re_))) - (4.5 if low else 3.); rg = dict(rg, half=[min(rg["half"][0], rw(zt)), min(rg["half"][1], rw(zb))]); pane(n if n == "hatch" else None, end_pane(zt, zb, rg["half"][0], rg["half"][1], at["roof_rear"]["c"][0] - 25, L + 30, rad=t.get("wr", (3.2, 3.2))[1]), "rear", t.get("rsl", 1.1))
@@ -346,12 +347,27 @@ class Vehicle:
         if sp.get("soft"):                                              # folding top: a part of its own, so that its edge is a clean line
             x0, x1, z = sp["soft"]; R = box3(x0, x1, -9, 400, -z, 999); s.add("soft_top", B ^ R, "skin", parent="body"); B -= box3(x0 - .25, x1 + .25, -9, 400, -z - .25, 999)
         s.add("body", s.bed(B), "body"); s.pan = pan
+        for q in t.get("so", []):                                       # flat-sided pieces standing on their own: load beds, mudguards, square bumpers, lamps in them
+            if q.get("lod") == ("hi" if low else "lo") or q.get("lod") == "high" and outl > .5: continue      # `high`: down to HIGH only
+            M = s.solid(q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), crease=True, solid=1, mid=q.get("mid", 1), **({"light": 1} if q["n"].startswith("light_") else {}), **({"kind": "plate", "end": q["end"]} if q["n"].startswith("plate") else {}))
         mi = sp.get("mirror")
         if mi:
             for n, M, mat, k in mirror(mi, s.half):
                 if k.get("parent") == "door_F" and "door_F" not in pan: k["parent"] = "body"
                 s.add(n, M, mat, **k)
         return s
+    def solid(s, q):
+        """a block from its drawn outlines: where the prisms of its views meet; `hull` wraps several blocks, `add` and `no` join and take away more, `rev` turns an outline of [radius, length] round an axis"""
+        M = None; b = q.get("box")
+        if "hull" in q: M = M3.batch_hull([s.solid(k) for k in q["hull"]])
+        if "rev" in q: r = [(max(a, 0), b_) for a, b_ in q["rev"]]; n = q.get("seg", 40) if not s.low else 12 if s.outl < .5 else 8; M = m3.CrossSection([np.array(orient(Polygon(r)).exterior.coords)[:-1]]).revolve(n).rotate((0, 0, 180 / n)); M = (M.rotate((0, 90, 0)) if q.get("ax", "x") == "x" else M.rotate((-90, 0, 0)) if q["ax"] == "y" else M).translate(q["at"])
+        for v, far in (("side", (-9, 300)), ("front", (-90, 990)), ("top", (-90, 400))):
+            if v in q: k = s.pr(Polygon(q[v]).buffer(0), v, *(q["y"] if v == "side" and "y" in q else far)); M = k if M is None else M ^ k
+        if b: k = box3(*b); M = k if M is None else M ^ k
+        if q.get("skin") is not None: M = M ^ s.In(-q["skin"])          # ends on the skin of the car, standing out by this much
+        for k in q.get("add", []): M += s.solid(k)
+        for k in q.get("no", []): M -= s.solid(k)
+        return M
     def grille(s, q):
         """the plain grille of the short trace: half width, height, slats or bars"""
         z0, z1 = sorted(-y for y in q["y"]); v = max(q.get("panel_v", 0), q["v"]); v2 = max(q.get("panel_v", 0), q.get("v2", q["v"])); n, m = len(q.get("slats") or []), len(q.get("bars") or []); return dict(p=poly_([(0, z0), (v2, z0), (v, z1), (0, z1)]), end="front", mat="grille", sl=f"h{n}" if n else f"v{max(m - 1, 1)}" if m else None)
@@ -443,6 +459,7 @@ class Vehicle:
     CAP = dict(cover=20, cluster=22, reflector=14, light=14, reverse=10, seal=0, glass_mirror=12, glass_windscreen=100, glass_rear=70, glass=20, slats=0, frame=0, grille=22, cowl=26, rub=14, flare=30, roof=30, handle=12, mirror=20, housing=34, bumper=70, plate=8)
     def budget(s, d, lv, name):
         """most triangles (one half) for a part that is not painted skin"""
+        if d.get("solid"): return None
         if d.get("disc") and name in ("medium", "high"): return 30 if name == "medium" else 46      # an even polygon needs all its corners
         n = d["n"]; k = n if n.startswith(("glass_windscreen", "glass_rear", "glass_mirror")) else n.split("_")[0]; k = k.rstrip("_"); c = s.CAP.get(k, 20)
         if name == "medium": return c or 12
@@ -496,6 +513,7 @@ class Vehicle:
         if s.S.cab or s.spec.get("axles"): return []
         V, T = [], []
         for a in s.spec["arches"]:
+            if any(Polygon(q).buffer(0).contains(Point(a["axle"][0], -a["axle"][1] + a["b"])) for q in s.t.get("cut") or []): continue      # no body here
             x, z = a["axle"][0], -a["axle"][1]; r_ = max(a["a"], a["b"]) + 6; x0, x1 = max(x - r_, 16), min(x + r_, s.xe - 22); z0, z1 = s.S.floor + 1, z + a["b"] + 1; k = len(V)
             V += [(x0, 0, z0), (x1, 0, z0), (x1, 0, z1), (x0, 0, z1)]; T += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
         V = s.mm(np.array(V, float)); T = np.array(T); p = Part("inner_screen", V, T, ["underbody"] * len(T), tuple(V.mean(0)), "body"); p.N = np.repeat(K.unit(K.facen(V, T))[:, None], 3, 1); p.ok = True; return [p]
@@ -527,6 +545,7 @@ class Vehicle:
             if p.name.startswith("door_"): k = V[:, 0] > V[:, 0].max() - 60; p.pivot = (V[:, 0].max(), sg * np.abs(V[k, 1]).max(), V[:, 2].min() + 200); p.extras = dict(kind="door", hinge_axis=[0, 1, 0], open_angle=-65 if sg > 0 else 65)
             if p.name == "hood": p.pivot = (V[:, 0].min(), 0, V[V[:, 0] < V[:, 0].min() + 30][:, 2].max()); p.extras = dict(kind="hood", hinge_axis=[1, 0, 0], open_angle=-50)
             if p.name in ("hatch", "trunk"): p.pivot = (V[V[:, 2] > V[:, 2].max() - 15][:, 0].max(), 0, V[:, 2].max()); p.extras = dict(kind=p.name, hinge_axis=[1, 0, 0], open_angle=75 if p.name == "hatch" else 70)
+            if p.name == "tailgate": p.pivot = (V[:, 0].min(), 0, V[:, 2].min()); p.extras = dict(kind="tailgate", hinge_axis=[1, 0, 0], open_angle=-90)
             if p.name == "body": p.pivot = (0, 0, 0)
             if p.name.startswith("mirror_"): p.pivot = (V[:, 0].mean(), sg * np.abs(V[:, 1]).min(), V[:, 2].mean()); p.extras = dict(kind="mirror", hinge_axis=[0, 1, 0])
         return out
@@ -535,7 +554,7 @@ class Vehicle:
         for n, x, v, r, rim, wd, sp, st, dual in todo:
             key = (r, rim, wd, sp, dual)
             if key not in made:
-                tot = None if name == "max" and k > .9 else int(lv["wheel"] * k) if lv["wheel"] else 0; made[key] = wheel(r, rim, wd, min(sp or 0, 14), lv["seg"], tot, s.t.get("wh_w"), s.t.get("wh_s"), s.t.get("wh_e") if name in ("max", "ultra") else None)
+                tot = None if name == "max" and k > .9 else int(lv["wheel"] * k) if lv["wheel"] else 0; made[key] = wheel(r, rim, wd, min(sp or 0, 14), lv["seg"], tot, s.t.get("wh_w"), s.t.get("wh_s"), s.t.get("wh_e") if name in ("max", "ultra") else None, s.t.get("wh_b"))
                 if dual: V, T, N, m = made[key]; made[key] = np.vstack([V, V - [0, wd + 3, 0]]), np.vstack([T, T + len(V)]), np.concatenate([N, N]), m + m
             V, T, N, m = made[key]
             for sg, sd in ((1, "L"), (-1, "R")):
@@ -595,6 +614,7 @@ def build(t, g, levels=("max", "ultra", "high", "medium")):
         if not todo: continue
         v = Vehicle(t, g, low)
         ex = extras(coarse(v.spec) if low else v.spec, v.S)
+        fine = tuple(q["n"] for q in t.get("tu") or [] if q.get("lod") == "high") or ("-",)
         for l in todo:
-            v.carve(LEVELS[l]["outl"]); out[l] = finish(v.level(l, [Part(p.name, p.V, p.F, p.mat, p.pivot, p.parent, dict(p.extras or {})) for p in ex]))
+            v.carve(LEVELS[l]["outl"]); out[l] = finish(v.level(l, [Part(p.name, p.V, p.F, p.mat, p.pivot, p.parent, dict(p.extras or {})) for p in ex if not (l == "medium" and p.name.startswith(fine))]))
     return out, v.spec.get("paint")

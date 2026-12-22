@@ -924,7 +924,7 @@ def build(spec: dict) -> list[Part]:
             pt = [c.mm(x, sg * v, y) for x, v, y in q["path"]]; n = q.get("seg", 6); sec = []
             for i, p in enumerate(pt):
                 d = pt[min(i + 1, len(pt) - 1)] - pt[max(i - 1, 0)]; d /= np.linalg.norm(d)
-                a = np.cross(d, [0, 0, 1.] if abs(d[2]) < .9 else [0, 1., 0]); a /= np.linalg.norm(a); b = np.cross(d, a)
+                a = np.cross(d, [0, 0, 1.] if abs(d[2]) < .9 else [0, 1., 0]) if i == 0 else a - (a @ d) * d; a /= np.linalg.norm(a); b = np.cross(d, a)      # the section is carried along the path without a twist
                 ring = lambda o, k: [p + o * q["r"] * d + k * q["r"] * (a * np.cos(t) + b * np.sin(t)) for t in np.arange(n) * 2 * np.pi / n]
                 e = ((.6, .75), (.95, .25)) if q.get("dome") else ()     # rounded ends
                 sec += [ring(-o, k) for o, k in e[::-1]] * (i == 0) + [ring(0, 1)] + [ring(o, k) for o, k in e] * (i == len(pt) - 1)

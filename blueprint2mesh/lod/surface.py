@@ -128,6 +128,7 @@ class Surface:
         if s.open:                                                      # a bare windscreen frame is too thin to blend two outlines: the centre outline is moved to the edge instead
             (x0, z0), (x1, z1) = s.open; q = np.clip((z - z0) / (z1 - z0), 0, 1); m = u; hi = s.dc(x - (x0 + (x1 - x0) * q) * m, z + s.odz * m); w = step(z, z0 - 4, z0 + 8); prof = prof * (1 - w) + hi * w
         for q in s.t.get('dv', []):                                     # shallow recesses with soft edges in the hood ('top': x0, x1, half width) or the tail ('rear': z0, z1, half width)
+            if q.get('lod') == 'hi' and s.simple: continue
             a0, a1, h = q['b']; k = x if q.get('v', 'top') == 'top' else z; h = np.interp(k, [a0, a1], h) if isinstance(h, list) else h; e = max(q.get('e', 2.5), 5. if s.simple else 0); m = step(k, a0, a0 + e) * (1 - step(k, a1 - e, a1)) * (1 - step(y, h - e, h)); m = m * (z > .5 * s.belt) * (x < .5 * s.L) if q.get('v', 'top') == 'top' else m * (x > .7 * s.L); prof = prof + q.get('d', 1.) * m
         off = sd * s.ws(x, y)
         if s.t.get('fla') and s.t.get('ap'):                             # flared arches: the skin steps out by the first number round the traced openings, flat up to the second, gone at the third

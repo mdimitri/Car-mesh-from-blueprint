@@ -80,7 +80,7 @@ def openings(r, k):
     return o, k
 
 
-def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None):
+def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None, hub=None):
     """tyre radius R, rim radius r, width w, k spokes; V (cm, about the hub, outside = +y), T, N, materials"""
     h = w / 2; o, n = openings(r, k)
     if slots: n, a, b, c = slots; c = np.radians(c) * np.linspace(-1, 1, 7); o = [(a * r * np.sin(q), a * r * np.cos(q)) for q in c] + [(b * r * np.sin(q), b * r * np.cos(q)) for q in c[::-1]]      # few long slots round the cap
@@ -101,6 +101,7 @@ def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None):
         for q in T: G.append(tuple(q[::-1])); M.append("rim_dark" if any(e.contains(Point(P[q].mean(0))) for e in H) else "rim")
         for i in range(seg): j = (i + 1) % seg; G += [(i, j, K + j), (i, K + j, K + i), (K + i, K + j, K + seg)]; M += ["rim", "rim", "underbody"]
         out.append((W, np.array(G), M))
+        if hub: q = rev([tuple(p) for p in hub["hub"]], 8).simplify(.8).to_mesh(); out.append((q.vert_properties[:, :3].astype(float), q.tri_verts.astype(int), ["rim"] * len(q.tri_verts)))
     else:
         if total: tr = [tr[0], (R - 2.6, -h * .99), (R, -h * .66), (R, h * .66), (R - 2.6, h * .99), *([(white, h * .995)] if white else []), tr[-1]]
         S = min(seg, 24) if total else seg; fa = [(0, .37 * h), (r - .5, .39 * h), (r - .5, .86 * h), (r - 1.4, .88 * h), (r * .8, .84 * h), (r * .37, .68 * h), (r * .24, .64 * h), (r * .17, .66 * h), (r * .16, .71 * h), (0, .73 * h)] if k else [(0, .25 * h), (r - .5, .3 * h), (r - .5, .86 * h), (r - 1.2, .86 * h), (r * .9, .62 * h), (r * .7, .5 * h), (r * .55, .62 * h), (r * .5, .8 * h), (r * .3, .9 * h), (0, .93 * h)]
@@ -113,6 +114,10 @@ def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None):
         if star:                                                        # a three-pointed star in a ring, `star` = outer radius
             f = lambda q: float(np.interp(q, [k[0] for k in fa[::-1]], [k[1] for k in fa[::-1]])); y0, y1 = f(star) - .3, max(f(0), f(star)) + .25; a = np.pi / 2 + np.arange(6) * np.pi / 3
             g = Polygon([(q * np.cos(b), q * np.sin(b)) for b, q in zip(a, [star - .3, star * .17] * 3)]); ps.append((rev([(star - .75, y0), (star, y0), (star, y1), (star - .75, y1)], S) + ex(g, y0, y1), "rim_dark")); share.append(0)
+        if hub:                                                         # a hub standing out of the rim, and wheel nuts
+            M = rev([tuple(p) for p in hub["hub"]], 8 if total else 24); n_, R_n, r_n, y0, y1 = hub.get("nuts", (0, 0, 0, 0, 0))
+            for i in range(n_ if not total or total > 400 else 0): a = 2 * np.pi * i / n_; M += ex(Point(R_n * np.sin(a), R_n * np.cos(a)).buffer(r_n, quad_segs=1 if total else 2), y0, y1)
+            ps.append((M, "rim")); share.append(0)
         for (M, mat), s in zip(ps, share):
             a = M.simplify(.05 if not total or mat == "tire" else .12).to_mesh(); V, T = a.vert_properties[:, :3].astype(float), a.tri_verts.astype(int)
             if total: V, T = (V, T) if mat == "tire" else reduce(V, T, max(16, int(s * total)), False) if s else (V, T)

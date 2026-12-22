@@ -309,7 +309,7 @@ def build_spec(t: dict, g) -> dict:
     for q in lamps:                                                   # a round lamp stays on the nose too
         if q.get("shape") == "round" and q["end"] == "front":
             c = q["center"]; lim = [half(d["e"][0], d["e"][1]) for d in o[:len(o) // 2] if abs(c[1] - d["e"][1]) < q["r"] + 3]
-            if lim: c[0] = max(min(c[0], min(lim) - q["r"] - 1), c[0] - 14)
+            if lim and not t.get("noT"): c[0] = max(min(c[0], min(lim) - q["r"] - 1), c[0] - 14)
     names_ = [d.get("n") for d in o]; line = [d["e"] for d in o]
     i_h, i_t = names_.index("hood_front"), names_.index("tail_top" if sedan or t.get("bed") else "roof_rear")
     for key, tgt, ends in (("Hs", "light_head", line[:i_h + 1]), ("Ts", "light_turn_F", line[:i_h + 1]), ("Fs", "light_fog", line[:i_h + 1]), ("Rs", "light_tail", line[i_t:])):

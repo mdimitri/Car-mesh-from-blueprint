@@ -60,6 +60,9 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `nocowl` | 1 = no dark strip between hood and windscreen |
 | `em` | points of the roof edge between its front and rear end, `[[x, z], ..]` in the side view |
 | `lines`: `z0` | lowest height for a strip drawn in the top view |
+| `wc` | lower edge of the windscreen as drawn from above, `[[x, v], ..]` from the centre line outwards |
+| `wh_b` | hub standing out of the wheel: `hub` outline `[[radius, distance from the middle of the tyre], ..]`, `nuts` `[count, circle, radius, from, to]` |
+| `so` | flat-sided pieces standing on their own (load bed, mudguards, square bumper, lamps in them): name `n`, material `m`, and the outlines they fill, `side` (with `y` range), `front`, `top`, `box` `[x0, x1, v0, v1, z0, z1]`; `rev` turns an outline round axis `ax` at `at`; `hull` wraps blocks, `add` and `no` join and cut blocks, `skin` ends the piece this far outside the body; `lod` `hi` (MAX, ULTRA), `high` (down to HIGH), `lo` |
 | `gr` with `{t:[x0,x1,v0,v1]}`, `bd` with `whole`, `tu` with `e` | roof window drawn from above; gutter in one piece over the doors; tube with rounded ends |
 
 ## Trucks
