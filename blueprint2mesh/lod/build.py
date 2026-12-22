@@ -310,6 +310,12 @@ class Vehicle:
             k = ~O & ((C[:, 0] < 60) if e == "front" else (C[:, 0] > s.xe - 60))
             if not body: k &= (f > -4.) & ((n * K.grad(s.f, C)).sum(1) > -.2)
             k[k] = shapely.contains_xy(p, C[k][:, 1], C[k][:, 2]); m[k] = "grille"
+        d = (n * K.unit(K.grad(s.f, C))).sum(1); face = ~O & (f > -4.) & (d > .3)
+        if not s.low and face.any():                                    # what shows through the lamp glass beside the cluster: the wall and floor of the lamp's pocket are bright, only the steep rim stays dark
+            for q in s.LP:
+                k = face & ((C[:, 0] < 75) if q["end"] == "front" else (C[:, 0] > s.xe - 70)); k[k] = shapely.contains_xy(q["p"].buffer(.3), C[k][:, 1], C[k][:, 2])
+                if q["s"] is not None: k[k] = shapely.contains_xy(q["s"].buffer(.3), C[k][:, 0], C[k][:, 2])
+                m[k] = "reflector" if q["end"] == "front" else q["mat"]
         return m.tolist()
 
     # ------------------------------------------------ triangles
