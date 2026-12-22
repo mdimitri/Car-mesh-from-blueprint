@@ -21,7 +21,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `Hr`, `Rr` | round lamps drawn inside it, `[v, z, radius]`, with `"t"` for a turn signal; without them the reflectors take the shape of the glass |
 | `asd` | 1 = lamps that run round the corner end exactly where the side view draws them, without the automatic reach |
 | `soft`, `sm`, `chk` | folding top; even roof curve; ignore frames and aerials above the roof |
-| `ht`, `rt`, `rr` | the turn or reverse cell inside a lamp: `["outer", v]`, `["above", z]`, `["below", z]` |
+| `ht`, `rt`, `rr` | the turn or reverse cell inside a lamp: `["outer", v]` (`["outer", v, 1]` = exactly there, also near the corner), `["above", z]`, `["below", z]` |
 | `rb` | pale band across a tail lamp, `[z0, z1]` |
 | `gr` | windows in the slope of the roof, outlines in the side view |
 | `Go`, `Ro` | openings in the nose and tail as drawn: `p` outline `[[v, z], ...]` (half, from the centre line), `s` slats such as `h4` or `v7`, `m` material |
