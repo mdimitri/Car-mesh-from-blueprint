@@ -236,7 +236,7 @@ def build_spec(t: dict, g) -> dict:
             (e0, c0) = prev; q = min(steps[n], max(int(np.hypot(*(c - c0)) // 7), 2 if n == 'cowl' and not t.get('nohood') else 1))
             for i in range(1, q):
                 f = i / q; cx = c0[0] + f * (c[0] - c0[0]); zc = c0[1] + f * (c[1] - c0[1]); dz = 0 if Cz[k] is not None else T(cx) - zc
-                ex = e0[0] + f * (e[0] - e0[0]); ez = e0[1] + f * (e[1] - e0[1]); ez = ez + dz * (.9 if n != "roof_front" else .8) if t.get("noT") or cab or t.get("soft") and n != "tail_top" else min(ez + dz * (.9 if n != "roof_front" else .8), max(T(ex) - (2.5 if n == "roof_rear" else .8), ez - 4))
+                ex = e0[0] + f * (e[0] - e0[0]); ez = e0[1] + f * (e[1] - e0[1]); ez = ez if t.get("er") else ez + dz * (.9 if n != "roof_front" else .8) if t.get("noT") or cab or t.get("soft") and n != "tail_top" else min(ez + dz * (.9 if n != "roof_front" else .8), max(T(ex) - (2.5 if n == "roof_rear" else .8), ez - 4))
                 add((ex, ez), (cx, zc + dz), "hood_rear" if n == "cowl" and i == q - 1 else None)
         add(e, c, n); prev = (e, c)
     if "lip" in t and prev is not None:                               # the tail starts right under the edge of the lid

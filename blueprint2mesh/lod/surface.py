@@ -20,7 +20,7 @@ def resample(p, h=1.0):
     n = max(int(round(d[-1] / h)), 2); s = np.linspace(0, d[-1], n + 1); return np.c_[np.interp(s, d, p[:, 0]), np.interp(s, d, p[:, 1])]
 
 
-def fair(p, lam=60., corner=32., span=6, h=1.0, marks=None, long=None):
+def fair(p, lam=60., corner=32., span=6, h=1.0, marks=None, long=None, soft=14.):
     """An even curve through noisy points, open. Bends sharper than `corner` degrees within `span` cm stay bends, rounded over about 2 cm; with `marks`
     only near those points. `long` = (first, last mark, stiffness): between these marks the line is a long panel and is made much more even."""
     p = resample(p, h); n = len(p); k = int(span / h)
@@ -30,7 +30,7 @@ def fair(p, lam=60., corner=32., span=6, h=1.0, marks=None, long=None):
     if long is not None: i, j = at(long[0]), at(long[1]); r = np.arange(1, n - 1); pen = np.where((r > i) & (r < j), long[2], pen)
     near = np.ones(n, bool) if marks is None else np.min([np.linalg.norm(p - m, axis=1) for m in marks], axis=0) < 10
     for i in np.where((ang > corner) & near)[0]:
-        if ang[i] >= ang[max(i - k, 0):i + k + 1].max() - 1e-9: r = np.abs(np.arange(1, n - 1) - i); pen = np.minimum(pen, .5 + pen * np.clip((r - 2) / 14., 0, 1) ** 3)
+        if ang[i] >= ang[max(i - k, 0):i + k + 1].max() - 1e-9: r = np.abs(np.arange(1, n - 1) - i); pen = np.minimum(pen, .5 + pen * np.clip((r - 2) / soft, 0, 1) ** 3)
     D = diags([np.ones(n - 2), -2 * np.ones(n - 2), np.ones(n - 2)], [0, 1, 2], shape=(n - 2, n)); w = np.ones(n); w[[0, -1]] = 1e4
     A = (diags(w) + D.T @ diags(pen) @ D).tocsc(); return np.c_[spsolve(A, w * p[:, 0]), spsolve(A, w * p[:, 1])]
 
@@ -52,11 +52,12 @@ def big(q): return max(getattr(q, "geoms", [q]), key=lambda k: k.area)
 class Surface:
     def __init__(s, t, g, simple=False):
         s.t = t; s.spec = S = build_spec(t, g); s.simple = simple; t = tidy(t); st = s.st = straighten(g, t); m = s.m = measure(st, t)
+        for x0, z0, x1, z1 in t.get('top', []): k = (m['xs'] >= x0) & (m['xs'] <= x1); m['top'] = np.where(k, np.interp(m['xs'], [x0, x1], [z0, z1]), m['top'])
         s.L, s.H, s.W, s.floor = t["L"], st["H"], m["W"], -S["floor"]; L, H, W = s.L, s.H, s.W; s.cab = t.get("cab")
         O = S["outline"]; s.names = {d["n"]: i for i, d in enumerate(O) if "n" in d}; C = np.array([d["c"] for d in O], float) * [1, -1]; E = np.array([d["e"] for d in O], float) * [1, -1]; s.C, s.E = C, E
         # ---- centre line: the drawn outline where it agrees with the traced one, evened out
         s.centre = s._centre(C); low = lambda p: np.vstack([p[:1] - [0, 14], p, p[-1:] - [0, 14]]); c = low(s.centre); s.Pc = big(Polygon(c).buffer(0))
-        e = fair(E, 60., 18., 6, long=(E[s.names['hood_front']], E[s.names['tail_top']], 1500.)); s.Pe = big(Polygon(low(e)).buffer(0)); s.edge = e
+        e = fair(E, 60., 18., 6, long=(E[s.names['hood_front']], E[s.names['tail_top']], t.get('lame', 1500.))); s.Pe = big(Polygon(low(e)).buffer(0)); s.edge = e
         h = 1.; s.g0 = (-24., -6.); nx, nz = int(L + 60), int(H + 34)
         s.dc = Grid2(sdf(s.Pc, *s.g0, h, nx, nz), s.g0, h); s.de = Grid2(sdf(s.Pe, *s.g0, h, nx, nz, 1.), s.g0, h)
         # ---- widths
@@ -80,12 +81,12 @@ class Surface:
     def _centre(s, C):
         """nose bottom -> nose -> hood -> roof -> tail -> rear bottom"""
         t, m, L = s.t, s.m, s.L; i, j = s.names["hood_front"], s.names["tail_top"]; ref = resample(C, 1.); a0 = np.linalg.norm(ref - C[i], axis=1).argmin(); a1 = np.linalg.norm(ref - C[j], axis=1).argmin()
-        xs, top, zs, nose, tail = m["xs"].astype(float), m["top"], m["zs"].astype(float), m["nose"], m["tail"]; q = ref.copy(); lim = 2.6
+        xs, top, zs, nose, tail = m["xs"].astype(float), m["top"], m["zs"].astype(float), m["nose"], m["tail"]; q = ref.copy(); lim = t.get('lim', 2.6)
         if not s.cab:
             k = np.arange(len(q)); mid = (k > a0) & (k < a1); z = np.interp(q[:, 0], xs, top); steep = np.abs(np.gradient(q[:, 1])) > .8; ok = mid & ~steep & (np.abs(z - q[:, 1]) < lim); q[ok, 1] = z[ok]
             for line, sel in ((nose, k <= a0), (tail, (k >= a1))):
                 x = np.interp(q[:, 1], zs, line); ok = sel & (np.abs(x - q[:, 0]) < lim) & (np.abs(np.gradient(ref[:, 1])) > .5) & (q[:, 1] > .3 * s.H * 0 + s.floor + 6); q[ok, 0] = x[ok]
-        mk = [C[v] for n, v in s.names.items()]; return fair(q, t.get('lam', 110.), 18., 6, marks=mk + [q[k_] for k_ in range(len(q)) if k_ < a0 or k_ > a1][::3], long=(C[i], C[j], t.get('lamr', 9000.)))
+        mk = [C[v] for n, v in s.names.items()]; return fair(q, t.get('lam', 110.), 18., 6, marks=mk + [q[k_] for k_ in range(len(q)) if k_ < a0 or k_ > a1][::3], long=(C[i], C[j], t.get('lamr', 9000.)), soft=t.get('crn', 14.))
 
     def _plan(s):
         """outline from above; the ends come from the top view when there is one"""
@@ -116,9 +117,17 @@ class Surface:
         a = s.dc(x, z); prof = a + (s.de(x, z) - a) * u
         if s.open:                                                      # a bare windscreen frame is too thin to blend two outlines: the centre outline is moved to the edge instead
             (x0, z0), (x1, z1) = s.open; q = np.clip((z - z0) / (z1 - z0), 0, 1); m = u; hi = s.dc(x - (x0 + (x1 - x0) * q) * m, z + s.odz * m); w = step(z, z0 - 4, z0 + 8); prof = prof * (1 - w) + hi * w
+        for q in s.t.get('dv', []):                                     # shallow recesses with soft edges in the hood ('top': x0, x1, half width) or the tail ('rear': z0, z1, half width)
+            a0, a1, h = q['b']; k = x if q.get('v', 'top') == 'top' else z; e = q.get('e', 2.5); m = step(k, a0, a0 + e) * (1 - step(k, a1 - e, a1)) * (1 - step(y, h - e, h)); m = m * (z > .5 * s.belt) * (x < .5 * s.L) if q.get('v', 'top') == 'top' else m * (x > .7 * s.L); prof = prof + q.get('d', 1.) * m
         off = sd * s.ws(x, y)
-        for q in s.arches:
+        for i, q in enumerate(s.arches):
+            if str(i) in (s.t.get('ap') or {}): continue                # an arch in a shape of its own has no round lip
             r = np.hypot(x - q["axle"][0], z + q["axle"][1]); b = q["b"]; lip = max(q["flare"], 0) * .5
             if lip: off = off - (0 if s.simple else lip) * (1 - step(r, b + 2.2, b + 5.)) * step(z, 14, 30) - (.8 if s.simple else .5) * lip * (1 - step(r, b + 4, b + 17)) * step(z, 30, 46)
+        for q in s.t.get('fo', []):                                     # a fold pressed into the side: above the drawn line the panel steps in by d and comes back out over h
+            p = q['l']; k = z - np.interp(x, [a for a, _ in p], [b for _, b in p]); on = step(x, p[0][0], p[0][0] + 8) * (1 - step(x, p[-1][0] - 4, p[-1][0]))
+            off = off + q.get('d', .9) * step(k, 0, q.get('w', 1.6)) * (1 - step(k, q.get('w', 1.6) + 1, q.get('h', 16.))) * on
+        for x0, x1, p in s.t.get('tp', []):                             # the lower body draws in towards the end of the car: from x0 (nothing) to x1 (all), inset by height
+            off = off + np.interp(z, [a for a, _ in p], [b for _, b in p]) * (step(x, x0, x1) if x1 > x0 else 1 - step(x, x1, x0))
         side = s.p0(x, y) + off
         return smax(side, prof, s.kn + (s.kr - s.kn) * step(z, .8 * s.belt, s.belt + 15))

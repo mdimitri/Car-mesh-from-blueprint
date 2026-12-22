@@ -91,7 +91,7 @@ def reduce(V, T, n, centre, w=None, loose=.25, q=.35):
     for k in (1, 1.15, 1.35, 1.7, 2.3, 3.2):
         if n * k >= len(T): return V, T
         ms = pymeshlab.MeshSet(verbose=False); ms.add_mesh(pymeshlab.Mesh(V, T) if w is None else pymeshlab.Mesh(V, T, v_scalar_array=w))
-        ms.meshing_decimation_quadric_edge_collapse(targetfacenum=int(n * k), qualitythr=q, preserveboundary=True, boundaryweight=4., preservenormal=True, preservetopology=True, optimalplacement=True, planarquadric=True, planarweight=.002, qualityweight=w is not None)
+        ms.meshing_decimation_quadric_edge_collapse(targetfacenum=int(n * k), qualitythr=q, preserveboundary=False, boundaryweight=30., preservenormal=True, preservetopology=True, optimalplacement=True, planarquadric=True, planarweight=.002, qualityweight=w is not None)
         m = ms.current_mesh(); W, U = m.vertex_matrix().copy(), m.face_matrix().astype(int)
         if len(U) < 4: continue
         e = rim_of(U)
@@ -150,11 +150,12 @@ def unchord(V, T):
         if not e: return V, T
         new = {}; add = []; used = set(); out = []
         for q in e: new[q] = n + len(add); m = (V[q[0]] + V[q[1]]) / 2; m[1] = .05; add.append(m)
-        for t in T.tolist():
+        todo = T.tolist()
+        while todo:                                                     # a face with two such edges is split twice
+            t = todo.pop()
             for i in range(3):
                 a, b, c = t[i], t[(i + 1) % 3], t[(i + 2) % 3]; q = new.get((min(a, b), max(a, b)))
-                if q is not None: out += [[a, q, c], [q, b, c]]; break
-            else: out.append(t); continue
-        # a face with two such edges is handled in the next round, together with its neighbour
+                if q is not None: todo += [[a, q, c], [q, b, c]]; break
+            else: out.append(t)
         V = np.vstack([V, add]); T = np.array(out)
     return V, T

@@ -153,6 +153,14 @@ Look at the side, front, rear and top laid over the drawing, then at three-quart
 
 Square-on renders of all four views are laid under the lines of the drawing at 4 px per cm. Up to four rounds, and what a round corrects is decided only from the last render. Every round adds a column to the mosaic of the vehicle (drawing, start, round 1 ...), headed with the vehicle, the level and its polygons. The lower levels are built from the final trace and looked at too.
 
+Before the first round, enlarge every view of the drawing and list every line in it; each needs a place in the model or a reason why not. Lines that were missed on the first car:
+
+- Bonnet: the profile up to the windscreen without the wipers, recessed centre, air grille.
+- Side: fold lines along the panels, gutter, triangle at the mirror, repeater.
+- Rear: the true edge of the lid (it often follows the lamps), recess round the plate, separate lamp cells, letters, wiper, aerial.
+- From behind and in front: body tapering in below the bumpers, arch covers, spoiler, indicators in the bumper.
+- A two-tone body, white walls, rings and trim where the drawing shades them.
+
 ## 7. Known traps
 
 - The body width in an end view often includes flares and mirrors: take it from the top view.

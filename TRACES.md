@@ -36,6 +36,14 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `f`, `s`, `ar`, `k`, `ri`, `tw`, `col` | floor, sill, wheel arches, spokes, rim, tyre width, paint |
 | `bd` | side-view bands standing on the body, `{p: outline, o: thickness, m: material}`: dark wheel-arch flares and sills |
 | `ph`, `pw`, `spm` | plate height, plate half width, material of the roof spoiler |
+| `fo` | folds pressed into the side, `{l: path in the side view, d: depth, w: width of the step, h: height over which it fades}` |
+| `dv` | shallow recesses with soft edges, `{v: "top" or "rear", b: [from, to, half width], d: depth, e: edge}` in the hood or the tail |
+| `tp` | lower body drawing in towards an end, `[x where it starts, x where it is complete, [[z, inset], ...]]` |
+| `lp`, `lb`, `lx` | edge of the tail lid in the rear view as traced `[[v, z], ...]`; square lid `[half width, z0, z1]`; x of its upper edge |
+| `lines` | thin parts lying on the skin: path `l` in view `v`, width `w`, thickness `o`, material `m`, panel `on`, `lod` `hi` or `lo` |
+| `tt` | second paint colour inside these outlines, view `v` and polygon `p` |
+| `ap`, `wp`, `wx`, `bl`, `rc` | arch outline that is not round (by number); windscreen post half width; windscreen widths exactly as traced; indicators in the front bumper `[v0, v1, z0, z1]`; inner upper cell of the tail lamp `[v, z]` |
+| `cp`, `er`, `lim`, `lamr`, `lame`, `crn`, `rsl`, `bw`, `wh_w` | roof crown exponent; side edge straight between its points; how far the drawn centre line may leave the traced one; stiffness of centre and edge line; rounding of its bends; rear window frame width; how far a chrome bumper reaches round; white wall radius |
 
 ## Trucks
 `cab` = x where the cab ends: the shell stops there and the rest is put together from the blocks in `K`. Extra axles come from `wh`; `dual` marks twin tyres, `tv` is the
