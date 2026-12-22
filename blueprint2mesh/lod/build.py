@@ -141,7 +141,7 @@ class Vehicle:
     # ------------------------------------------------ carving
     def carve(s, outl):
         s.outl, s.P = outl, []; s.up = 1.4 if outl < .5 else 2.; S, sp, t, low, L, W, H = s.S, s.spec, s.t, s.low, s.xe, s.S.W, s.S.H; B = s.In(0.); O = sp["outline"]; at = {d["n"]: d for d in O if "n" in d}; cx = lambda n: at[n]["c"][0]; ex = lambda n: at[n]["e"][0]
-        for q in t.get("cut", []): B -= s.pr(poly_(q), "side", -4, 250)     # what hangs lower in the smooth body than in the drawing
+        low_cut = M3.batch_boolean([s.pr(poly_(q), "side", -4, 250) for q in t["cut"]], m3.OpType.Add) if t.get("cut") else M3(); B -= low_cut     # what hangs lower in the smooth body than in the drawing
         for i, a in enumerate(sp["arches"]):
             r = (a["a"] + a["b"]) / 2; o = (t.get("ap") or {}).get(str(i))     # an arch that is not round, outline from the side view
             B -= s.pr(round_off(o, 0 if low else 1, 80), "side", a["depth_v"], W + 40) if o else M3.cylinder(90, r, r, 64 if not low else 24).rotate((90, 0, 0)).translate((a["axle"][0], a["depth_v"] + 90, -a["axle"][1]))
@@ -149,9 +149,9 @@ class Vehicle:
         # ---- lamps
         for i, q in enumerate(Ls):
             s.islands(q); C = s.lamp_cut(q); q["C"] = C; cuts.append(s.lamp_cut(q, .25)); fr = q["end"] == "front"; n = {"light_head": "F", "light_tail": "R"}.get(q["tag"], q["tag"][6:]) + (str(i) if any(k["tag"] == q["tag"] for k in Ls[:i]) else "")
-            inner = s.lamp_cut(q, -.9 if q["p"].area > 60 else -.5); s.add("cover_" + n + "_", s.lamp_cut(q, -.12) ^ lay(.1, .5, -2.2, -1.75), "lens", parent="body"); s.add("cluster_" + n + "_", s.lamp_cut(q, -.2) ^ lay(2.7, 3.4, -.6, .5), "trim" if fr else "reflector", parent="body")
+            inner = s.lamp_cut(q, -.9 if q["p"].area > 60 else -.5); s.add("cover_" + n + "_", s.lamp_cut(q, -.12) ^ lay(.1, .5, -2.5, -2.05), "lens", parent="body"); s.add("cluster_" + n + "_", s.lamp_cut(q, -.2) ^ lay(2.7, 3.4, -.35, .5), "trim" if fr else "reflector", parent="body")
             if not low and fr: s.add("reflector_" + n + "_", inner ^ s.shell(1.85, 2.6), "reflector", parent="body")
-            rest = inner; body = lay(1., 1.7, -1.6, -.1)
+            rest = inner; body = lay(1., 1.7, -1.95, -.1)
             for c in sorted(q["cells"], key=lambda c: -9999 if c["where"] == "corner" else 0 if c["where"] in ("outer", "between") else -c["at"] if c["where"] == "below" else c["at"]):   # from the ends of the lamp inwards
                 if c["where"] == "between":                             # a pale band across a red lamp
                     a_, b_ = c["at"]; s.add(f"reverse_lamp_{i}_", rest ^ body ^ box3(-99, 9999, -9, 400, a_ + .5, b_ - .5), c["mat"], light=1); rest = rest - box3(-99, 9999, -9, 400, a_ - .5, b_ + .5); continue
@@ -232,7 +232,7 @@ class Vehicle:
         # ---- panes
         def pane(host, cutter, name, seal=.8, hw=None):
             nonlocal B
-            par = host if host in pan else "body"
+            par = host if host in pan else "body"; seal = min(seal, 0.) if outl < .5 else seal      # behind a frame the glass reaches to its edge, also where the skin is almost level
             if outl < .5:                                               # a raised frame, one bead round the whole pane; its outer edge lies on the drawn outline
                 drawn = cutter; cutter = lambda g: drawn(g - .45 * t.get("fr", (2.4, .85))[0])
                 e = loops(cutter(0) ^ s.shell(0, 1.), s.f)
@@ -246,7 +246,7 @@ class Vehicle:
         def end_pane(zt, zb, ht, hb, xa, xb, drop=(1.5, 1.5)): p = [(-9, zb), *[(hb * k, zb - drop[1] * k * k) for k in (0, .25, .5, .75)], (hb, zb - drop[1]), (ht, zt - drop[0]), *[(ht * k, zt - drop[0] * k * k) for k in (.75, .5, .25, 0)], (-9, zt)]; q = big(poly_(p).buffer(-3.2).buffer(3.2, quad_segs=5)); q = unary_union([q, box(-9, q.bounds[1] + .01, 6, q.bounds[3] - .01).intersection(poly_(p))]); return lambda g: s.pr(big(q), "front", xa, xb, g)
         zt = -ws["top"]; zc = -xc["c"][1] + .6; zb = zc if -9 < -ws["bottom"] - zc < (11 if "hood_rear" in at else 9) else -ws["bottom"]; dr = float(np.clip(zb + xc["e"][1] - 3.5, .5, 9)); ln = cen("cowl", "roof_front"); ze = [-e[1] for _, e in ln]; xe_ = [e[0] for _, e in ln]; hw = lambda z: s.half(np.interp(z, ze, xe_), z) if ze[-1] > ze[0] else W * .75
         top_h, bot_h = hw(zt) - max(ws["inset"][0], 3.5) * .75, hw(zb - dr) - max(ws["inset"][1], 3.5) * .75; s.WS = None; zb_w = zb
-        if t.get("wx"): dr = .5; top_h, bot_h = t["ws"][:2]  ; zb = zb_w = -ws["bottom"]                    # the traced half widths and heights as they are
+        if t.get("wx"): dr = max(.5, t["wx"] if t["wx"] > 1 else 0); top_h, bot_h = t["ws"][:2]  ; zb = zb_w = -ws["bottom"]                    # the traced half widths and heights as they are
         if zt - zb > 8 and not t.get("nows"):
             xb = max(at["roof_front"]["c"][0], at["roof_front"]["e"][0]) + 25; s.WS = end_pane(zt, zb, top_h, bot_h, xc["c"][0] - 40, xb, (1.5, dr)); rf = at["roof_front"]["c"]
             if "hood_rear" in at and xc["c"][1] - rf[1] < 2.2 * (rf[0] - xc["c"][0]):      # a sloping windscreen starts at the line drawn from above
@@ -277,17 +277,21 @@ class Vehicle:
             if low and q["w"] < 1.5 or outl > .5 and p.coords[0] == p.coords[-1] and Polygon(p).area < 450: continue      # no rings round the lamps at the lowest level
             C = s.pr(p.buffer(q["w"] / 2, cap_style="flat" if p.coords[0] != p.coords[-1] else "round", quad_segs=2 if low else 4), v if v in ("side", "top") else "front", *{"front": zone["front"], "rear": zone["rear"], "side": (.3 * W, 250), "top": (.6 * H, H + 40)}[v]); o = q.get("o", .7)
             s.add(f"line_{i}_", C ^ s.shell(-max(o, 1. if low else 0), .25), q.get("m", "chrome"), parent=q.get("on", "body"))
+        holes = [s.pr(q["p"], "front", *zone[q["end"]]) for q in shp if q and q["mat"] in ("grille", "slat")]; low_cut = low_cut + M3.batch_boolean(holes, m3.OpType.Add) if holes else low_cut      # what is cut out of the body is cut out of its covers too
         bands = [(q["p"], dict(out=q.get("o", 1.4), mat=q.get("m", "trim"), gap=.05, v=q.get("v"), whole=q.get("whole"))) for q in t.get("bd", [])]      # wheel-arch flares and sills in another colour, outlines from the side view
         for i, (q, r) in enumerate([*zip(strip, sp.get("rub_strips", [])), *[(round_off(p, 0 if low else 2, 60), r) for p, r in bands]]):
             for a in sp["arches"] if r.get("v") != "top" else (): q = q.difference(Point(a["axle"][0], -a["axle"][1]).buffer(a["b"] + r.get("gap", 2), quad_segs=24 if not low else 10))
             if "gap" not in r: q = q.difference(unary_union([poly_(p) for p, _ in bands])) if bands else q
             if q.is_empty: continue
             if r.get("v") == "top": s.add(f"roof_panel_{i}_", s.pr(unary_union([q, box(q.bounds[0], -4, q.bounds[2], 1)]) if q.bounds[1] < 1 else q, "top", .6 * H, H + 40) ^ s.shell(-r["out"], .3), r["mat"], parent="body"); continue      # a panel lying on the roof, outline from the top view
-            o = max(r.get("out", 1.2), 1. if low else .5) if r.get("out", 1.2) >= .3 or r.get("v") else s.up + .4 if low else r["out"]      # a thin cover over the glass, which stands out at the lower levels
+            o = max(r.get("out", 1.2), 1.3 if low and r.get("v") == "round" else 1. if low else .5) if r.get("out", 1.2) >= .3 or r.get("v") else s.up + .4 if low else r["out"]      # a thin cover over the glass, which stands out at the lower levels
             if r.get("whole"): s.add(f"rub_strip_{i}b_", s.pr(q, "side", -4, 250) ^ s.shell(-o, .3), r.get("mat", "trim"), parent="body", long=True); continue      # a gutter: runs over the doors in one piece
             for n, d in [*dp.items(), ("body", None)]:
                 k = q.intersection(d.buffer(-.5)) if d is not None else q.difference(unary_union([e.buffer(.5) for e in dp.values()]) if dp else Point(0, 0))
-                if not k.is_empty and k.area > 4: s.add(f"{'flare' if q.area > 900 and r.get('v') is None else 'rub_strip'}_{i}{n[-1] if n != 'body' else 'b'}_", (s.pr(k, "side", -4 if r.get("v") == "round" else .4 * W, 250) ^ s.shell(-o, .3)) - allcut, r.get("mat", "trim"), parent=n if n in pan else "body", crease=False, long=r.get("v") == "round")
+                if not k.is_empty and k.area > 4: s.add(f"{'flare' if q.area > 900 and r.get('v') is None else 'rub_strip'}_{i}{n[-1] if n != 'body' else 'b'}_", (s.pr(k, "side", -4 if r.get("v") == "round" else .4 * W, 250) ^ s.shell(-o, .3)) - allcut - low_cut, r.get("mat", "trim"), parent=n if n in pan else "body", crease=False, long=r.get("v") == "round")
+        for x0, x1, z0, z1 in [] if low else t.get("cup", []):          # hollow behind a door handle
+            par = next((n for n, d in dp.items() if n in pan and d.contains(Point((x0 + x1) / 2, (z0 + z1) / 2))), None)
+            if par: c = box(x0, z0, x1, z1).buffer(-2).buffer(2, quad_segs=4); pan[par] -= s.pr(c, "side", .3 * W, 250) - s.In(1.6); s.add(f"trim_cup_{int(x0)}_", s.pr(c.buffer(-.3), "side", .3 * W, 250) ^ s.shell(1.1, 1.7), "paint", parent=par)
         for i, h in enumerate(sp.get("handles", [])):
             (xa, xb), (ya, yb) = h["x"], sorted(-y for y in h["y"]); m, r = (ya + yb) / 2, max(min((yb - ya) / 2, 2.6), 1.2); c = LineString([(xa + r, m), (xb - r, m)]).buffer(r, quad_segs=4) if xb - xa > 2 * r else box(xa, ya, xb, yb); par = next((n for n, d in dp.items() if n in pan and d.contains(Point((xa + xb) / 2, m))), None)
             if par is None: continue
@@ -423,6 +427,8 @@ class Vehicle:
         """only what can be seen from outside: no black inside, no backs of plates; the back faces are drawn black instead"""
         m = np.asarray(m, object); u = K.unit(K.facen(V, T)); z = V[T][:, :, 2].max(1)
         if sk: keep = (m != "underbody") | (u[:, 2] < -.9) & (z < s.S.floor + 1)
+        if sk and s.t.get("cut"):                                       # the faces left where the lower edge was cut to the drawing close the car from below
+            C = V[T].mean(1); e = unary_union([poly_(q).boundary for q in s.t["cut"]]); keep |= (m == "underbody") & (shapely.distance(e, shapely.points(C[:, 0], C[:, 2])) < .8)
         elif d.get("fld") or d["crease"] or d["n"].startswith("handle"): keep = np.ones(len(T), bool)
         else: keep = (u * K.grad(s.f, V[T].mean(1))).sum(1) > -.5
         if keep.sum() < 2: keep[:] = True
@@ -476,7 +482,15 @@ class Vehicle:
             k = (lv["total"] - now) / 2; fine = dict(lv, ang=(*lv["ang"], 4, 3, 2.2, 1.6))
             for d in sorted(skin, key=lambda d: d["n"] == "body"):
                 n0 = len(R[d["n"]][1]); r = s.piece(d, (n0 + k * (.12 if d["n"] != "body" else 1.)) / .8, fine); k -= len(r[1]) - n0; R[d["n"]] = r
-        return s.parts(R) + wh + extra
+        return s.parts(R) + s.screens() + wh + extra
+    def screens(s):
+        """one upright plate on the centre line behind each pair of wheel arches: without it one looks through both arches to the other side"""
+        if s.S.cab or s.spec.get("axles"): return []
+        V, T = [], []
+        for a in s.spec["arches"]:
+            x, z = a["axle"][0], -a["axle"][1]; r_ = max(a["a"], a["b"]) + 6; x0, x1 = max(x - r_, 16), min(x + r_, s.xe - 22); z0, z1 = s.S.floor + 1, z + a["b"] + 1; k = len(V)
+            V += [(x0, 0, z0), (x1, 0, z0), (x1, 0, z1), (x0, 0, z1)]; T += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
+        V = s.mm(np.array(V, float)); T = np.array(T); p = Part("inner_screen", V, T, ["underbody"] * len(T), tuple(V.mean(0)), "body"); p.N = np.repeat(K.unit(K.facen(V, T))[:, None], 3, 1); p.ok = True; return [p]
     def piece_full(s, d, lv):
         k = "full" + ("L" if s.low else "")
         if k not in d: d[k] = K.simple_half(d["M"], lv["tol"])
@@ -513,7 +527,7 @@ class Vehicle:
         for n, x, v, r, rim, wd, sp, st, dual in todo:
             key = (r, rim, wd, sp, dual)
             if key not in made:
-                tot = None if name == "max" and k > .9 else int(lv["wheel"] * k) if lv["wheel"] else 0; made[key] = wheel(r, rim, wd, min(sp or 0, 14), lv["seg"], tot, s.t.get("wh_w"), s.t.get("wh_s"))
+                tot = None if name == "max" and k > .9 else int(lv["wheel"] * k) if lv["wheel"] else 0; made[key] = wheel(r, rim, wd, min(sp or 0, 14), lv["seg"], tot, s.t.get("wh_w"), s.t.get("wh_s"), s.t.get("wh_e") if name in ("max", "ultra") else None)
                 if dual: V, T, N, m = made[key]; made[key] = np.vstack([V, V - [0, wd + 3, 0]]), np.vstack([T, T + len(V)]), np.concatenate([N, N]), m + m
             V, T, N, m = made[key]
             for sg, sd in ((1, "L"), (-1, "R")):

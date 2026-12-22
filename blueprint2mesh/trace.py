@@ -248,6 +248,11 @@ def build_spec(t: dict, g) -> dict:
     low = max(low, 1)
     for i, (z, x) in enumerate(R): add((max(x - br, lim_r), z), (x, z), "tail_ridge" if i == 0 else "tail_bottom" if i == low else None)
     add((max(R[-1][1] - br - 2, lim_r), floor), (R[-1][1] - 2, floor), "rear_bottom")
+    for key, b, lim in (("nl", bf, lim_f), ("tl", -br, lim_r)):        # what lies below the bumper as traced in the side view, from the floor upwards
+        if t.get(key):
+            q = t[key]; fr = key == "nl"; keep = [d for d in o if not ((d["c"][0] < x1) if fr else (d["c"][0] > x2) and o.index(d) > len(o) / 2) or -d["c"][1] > q[-1][1] + 1.5]; o, rest = [], keep
+            for x, z in q: add(((min if fr else max)(x + b, lim), z), (x, z))
+            o[0]["n"] = "nose_bottom" if fr else "rear_bottom"; new = o; o = new + rest if fr else rest + new[::-1]
     P = {d["n"]: d for d in o if "n" in d}; mid = (x1 + x2) / 2
     if "grille_bottom" not in P: raise ValueError("the nose is too low: check E, C and nz")
     def clear(q):

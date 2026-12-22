@@ -80,7 +80,7 @@ def openings(r, k):
     return o, k
 
 
-def wheel(R, r, w, k, seg, total=None, white=None, slots=None):
+def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None):
     """tyre radius R, rim radius r, width w, k spokes; V (cm, about the hub, outside = +y), T, N, materials"""
     h = w / 2; o, n = openings(r, k)
     if slots: n, a, b, c = slots; c = np.radians(c) * np.linspace(-1, 1, 7); o = [(a * r * np.sin(q), a * r * np.cos(q)) for q in c] + [(b * r * np.sin(q), b * r * np.cos(q)) for q in c[::-1]]      # few long slots round the cap
@@ -110,9 +110,12 @@ def wheel(R, r, w, k, seg, total=None, white=None, slots=None):
             for i in range(5): a = np.pi / 5 * (2 * i + 1); face -= ex(Point(.255 * r * np.sin(a), .255 * r * np.cos(a)).buffer(.7, quad_segs=2), .55 * h, 2 * h)
         ps = [(rev(tr, S), "tire"), (rev([(r - .8, -h * .91), (r + .55, -h * .92), (r + .55, h * .94), (r, h * .97), (r - .8, h * .88)], S), "rim"), (face, "rim"), (rev([(0, .13 * h), (r * .74, .13 * h), (r * .74, .28 * h), (0, .28 * h)], max(8, S * 3 // 4)), "rim_dark"), (rev([(0, -.8 * h), (r - .7, -.8 * h), (r - .7, -.27 * h), (0, -.27 * h)], S), "underbody")]
         share = [.26, .14, .48, .05, .07]
+        if star:                                                        # a three-pointed star in a ring, `star` = outer radius
+            f = lambda q: float(np.interp(q, [k[0] for k in fa[::-1]], [k[1] for k in fa[::-1]])); y0, y1 = f(star) - .3, max(f(0), f(star)) + .25; a = np.pi / 2 + np.arange(6) * np.pi / 3
+            g = Polygon([(q * np.cos(b), q * np.sin(b)) for b, q in zip(a, [star - .3, star * .17] * 3)]); ps.append((rev([(star - .75, y0), (star, y0), (star, y1), (star - .75, y1)], S) + ex(g, y0, y1), "rim_dark")); share.append(0)
         for (M, mat), s in zip(ps, share):
             a = M.simplify(.05 if not total or mat == "tire" else .12).to_mesh(); V, T = a.vert_properties[:, :3].astype(float), a.tri_verts.astype(int)
-            if total: V, T = (V, T) if mat == "tire" else reduce(V, T, max(16, int(s * total)), False)
+            if total: V, T = (V, T) if mat == "tire" else reduce(V, T, max(16, int(s * total)), False) if s else (V, T)
             out.append((V, T, [mat] * len(T)))
     R_, off = [], 0
     for V, T, M in out:
