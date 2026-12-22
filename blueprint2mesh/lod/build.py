@@ -141,6 +141,7 @@ class Vehicle:
     # ------------------------------------------------ carving
     def carve(s, outl):
         s.outl, s.P = outl, []; s.up = 1.4 if outl < .5 else 2.; S, sp, t, low, L, W, H = s.S, s.spec, s.t, s.low, s.xe, s.S.W, s.S.H; B = s.In(0.); O = sp["outline"]; at = {d["n"]: d for d in O if "n" in d}; cx = lambda n: at[n]["c"][0]; ex = lambda n: at[n]["e"][0]
+        for q in t.get("cut", []): B -= s.pr(poly_(q), "side", -4, 250)     # what hangs lower in the smooth body than in the drawing
         for i, a in enumerate(sp["arches"]):
             r = (a["a"] + a["b"]) / 2; o = (t.get("ap") or {}).get(str(i))     # an arch that is not round, outline from the side view
             B -= s.pr(round_off(o, 0 if low else 1, 80), "side", a["depth_v"], W + 40) if o else M3.cylinder(90, r, r, 64 if not low else 24).rotate((90, 0, 0)).translate((a["axle"][0], a["depth_v"] + 90, -a["axle"][1]))
@@ -200,7 +201,11 @@ class Vehicle:
             sd = [(v, -y) for v, y in (hd.get("side") or [])]; zf = -hd.get("front", at["hood_front"]["c"][1]); h0, h1 = hd["half"]; rear = curve(xc["c"][0], xc["e"][0], hwc, -3.6)
             fp = [(-4, zf), (max(sd[0][0] - 6, 5) if sd else h0 - 4, zf), *sd, (sd[-1][0] + 1.5 if sd else h1, H + 60), (-4, H + 60)] if sd else [(-4, zf), (h0, zf), (h1, H + 60), (-4, H + 60)]
             fp = round_off(fp, 1, 70); xf = -12.; tp = poly_([(xf, -4), *[(x, v) for x, v in curve(xf, xf, W + 9)], *rear[::-1], (rear[0][0], -4)])
-            panel("hood", lambda g: (s.pr(fp, "front", -20, xc["e"][0] + 60, g) ^ s.pr(tp, "top", 0, H + 60, g)) - allcut)
+            hs = [poly_(q) for q in t.get("hs", [])]
+            if t.get("hr"): tp = poly_([(xf, -4), (xf, W + 9), *t["hr"][::-1], (t["hr"][0][0], -4)])      # rear edge traced from the top view; `hs` is taken off in the side view
+            if t.get("hp"): fp = poly_(t["hp"])                           # a hood that wraps round the wings, outline in the front view
+            if hs: panel("hood", lambda g: (s.pr(fp, "front", -20, xc["e"][0] + 60, g) ^ s.pr(tp, "top", 0, H + 60, g)) - M3.batch_boolean([s.pr(q, "side", 47.2, 250, -g) for q in hs], m3.OpType.Add) - allcut)
+            else: panel("hood", lambda g: (s.pr(fp, "front", -20, xc["e"][0] + 60, g) ^ s.pr(tp, "top", 0, H + 60, g)) - allcut)
         hat = sp.get("hatch"); rg = sp.get("rear_glass")
         if hat and hat.get("from") in at:
             n = hat["from"]; zl = -at["tail_bottom"]["c"][1] if "tail_bottom" in at else .4 * H; zl = t.get("lz") or zl; zt = -at["tail_top"]["e"][1]; zr = -at["tail_ridge"]["c"][1]; nw = hat["narrow"]; ed = [(-d["e"][1], s.half(d["e"][0], -d["e"][1])) for d in O[[k.get("n") for k in O].index(n):[k.get("n") for k in O].index("tail_top") + 1]]
@@ -294,10 +299,13 @@ class Vehicle:
         bp = {}
         for e, sg in (("front", 1), ("rear", -1)):
             b = sp.get("bumper_" + e)
+            if b and t.get({"front": "pF", "rear": "pR"}[e]): b = dict(b, path=t[{"front": "pF", "rear": "pR"}[e]])      # path traced from the top view, [v, x]
             if b and len(b["path"]) > 2:
                 if b.get("mat") == "chrome":                            # thin bright bars reach only a little way round the corner
                     e0 = b["path"][0][1]; b = dict(b, path=[p for p in b["path"] if abs(p[1] - e0) < t.get("bw", 24)])
-                M, fl = bumper(b, sg) if not low else (bar(b, sg, .5 if outl < .5 else 1.2), None); s.add("bumper_" + e, M, b.get("mat", "bumper"), parent="body", fld=fl, crease=low)
+                M, fl = bumper(b, sg) if not low else (bar(b, sg, .5 if outl < .5 else 1.2), None); caps = t.get({"front": "bcF", "rear": "bcR"}[e], []); s.add("bumper_" + e, M - M3.batch_boolean([box3(-60, L + 60, k[0], k[1], k[2], k[3]) for k in caps if k[1] > W], m3.OpType.Add) if caps else M, b.get("mat", "bumper"), parent="body", fld=fl, crease=low)
+                for v0_, v1_, z0_, z1_, m_ in caps:      # rubber caps and strips on the bumper
+                    s.add(f"bumper_{e}_{round(v0_)}{m_}_", (M + M.translate((-.6 * sg, 0, 0)) + M.translate((0, .5, 0))) ^ box3(-60, L + 60, v0_, v1_, z0_, z1_), m_, parent="body", crease=True)
                 if e == "front" and t.get("bl"): v0_, v1_, z0_, z1_ = t["bl"]; s.add("light_turn_F", (M.translate((-.5, 0, 0)) - M) ^ box3(-60, 60, v0_, v1_, z0_, z1_), "indicator_lens", light=1, crease=True)
                 bp[e] = (b, sorted(-k for k in b["y"]))
         for e, sg in (("front", -1), ("rear", 1)):
@@ -419,7 +427,7 @@ class Vehicle:
         else: keep = (u * K.grad(s.f, V[T].mean(1))).sum(1) > -.5
         if keep.sum() < 2: keep[:] = True
         return T[keep], N[keep], m[keep].tolist()
-    CAP = dict(cover=20, cluster=22, reflector=14, light=14, reverse=10, seal=0, glass_mirror=12, glass_windscreen=60, glass_rear=44, glass=20, slats=0, frame=0, grille=22, cowl=26, rub=14, flare=30, roof=30, handle=12, mirror=20, housing=34, bumper=70, plate=8)
+    CAP = dict(cover=20, cluster=22, reflector=14, light=14, reverse=10, seal=0, glass_mirror=12, glass_windscreen=100, glass_rear=70, glass=20, slats=0, frame=0, grille=22, cowl=26, rub=14, flare=30, roof=30, handle=12, mirror=20, housing=34, bumper=70, plate=8)
     def budget(s, d, lv, name):
         """most triangles (one half) for a part that is not painted skin"""
         n = d["n"]; k = n if n.startswith(("glass_windscreen", "glass_rear", "glass_mirror")) else n.split("_")[0]; k = k.rstrip("_"); c = s.CAP.get(k, 20)

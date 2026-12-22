@@ -112,6 +112,12 @@ class Surface:
         full = np.maximum(full, 0); mid = slice(n, -n); y = full
         poly = np.vstack([[0, 0], np.c_[xs, y], [xs[-1], 0]]); q = fair(poly, 40., 50., 6); q[:, 1] = np.maximum(q[:, 1], 0); return big(Polygon(np.vstack([q, q[::-1] * [1, -1]])).buffer(0))
 
+    def arch_dist(s, x, z):
+        """distance to the traced arch openings in the side view, from a table"""
+        if not hasattr(s, '_ad'):
+            import shapely
+            gx, gz = np.meshgrid(np.arange(-10, s.L + 11.), np.arange(-10, 140.), indexing='ij'); s._ad = np.min([shapely.distance(Polygon(p).buffer(0), shapely.points(gx, gz)) for p in s.t['ap'].values()], axis=0)
+        x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float)); return map_coordinates(s._ad, [x.ravel() + 10, z.ravel() + 10], order=1, mode='nearest').reshape(x.shape)
     def half(s, x, z): return s.pw(x) - s.sz(z - s.shift(x) * step(z, .45 * s.belt, .8 * s.belt))
 
     def f(s, x, y, z):
@@ -120,8 +126,10 @@ class Surface:
         if s.open:                                                      # a bare windscreen frame is too thin to blend two outlines: the centre outline is moved to the edge instead
             (x0, z0), (x1, z1) = s.open; q = np.clip((z - z0) / (z1 - z0), 0, 1); m = u; hi = s.dc(x - (x0 + (x1 - x0) * q) * m, z + s.odz * m); w = step(z, z0 - 4, z0 + 8); prof = prof * (1 - w) + hi * w
         for q in s.t.get('dv', []):                                     # shallow recesses with soft edges in the hood ('top': x0, x1, half width) or the tail ('rear': z0, z1, half width)
-            a0, a1, h = q['b']; k = x if q.get('v', 'top') == 'top' else z; e = q.get('e', 2.5); m = step(k, a0, a0 + e) * (1 - step(k, a1 - e, a1)) * (1 - step(y, h - e, h)); m = m * (z > .5 * s.belt) * (x < .5 * s.L) if q.get('v', 'top') == 'top' else m * (x > .7 * s.L); prof = prof + q.get('d', 1.) * m
+            a0, a1, h = q['b']; k = x if q.get('v', 'top') == 'top' else z; e = max(q.get('e', 2.5), 5. if s.simple else 0); m = step(k, a0, a0 + e) * (1 - step(k, a1 - e, a1)) * (1 - step(y, h - e, h)); m = m * (z > .5 * s.belt) * (x < .5 * s.L) if q.get('v', 'top') == 'top' else m * (x > .7 * s.L); prof = prof + q.get('d', 1.) * m
         off = sd * s.ws(x, y)
+        if s.t.get('fla') and s.t.get('ap'):                             # flared arches: the skin steps out by the first number round the traced openings, flat up to the second, gone at the third
+            a_, b_, c_ = s.t['fla']; off = off - a_ * (1 - step(s.arch_dist(x, z), b_, c_)) * step(z, s.floor + 1, s.floor + 9)
         for i, q in enumerate(s.arches):
             if str(i) in (s.t.get('ap') or {}): continue                # an arch in a shape of its own has no round lip
             r = np.hypot(x - q["axle"][0], z + q["axle"][1]); b = q["b"]; lip = max(q["flare"], 0) * .5

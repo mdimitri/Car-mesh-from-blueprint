@@ -44,6 +44,10 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `tt` | second paint colour inside these outlines, view `v` and polygon `p` |
 | `ap`, `wp`, `wx`, `bl`, `rc` | arch outline that is not round (by number); windscreen post half width; windscreen widths exactly as traced; indicators in the front bumper `[v0, v1, z0, z1]`; inner upper cell of the tail lamp `[v, z]` |
 | `cp`, `er`, `lim`, `lamr`, `lame`, `crn`, `rsl`, `bw`, `wh_w` | roof crown exponent; side edge straight between its points; how far the drawn centre line may leave the traced one; stiffness of centre and edge line; rounding of its bends; rear window frame width; how far a chrome bumper reaches round; white wall radius |
+| `hp`, `hr`, `hs` | hood that wraps round the wings: outline in the front view, rear edge in the top view `[[x, v], ...]`, parts taken off in the side view |
+| `fla` | flared arches round the `ap` outlines: `[how far out, flat up to, gone at]` |
+| `cut` | side-view outlines removed from the body, for a nose or tail that ends higher than the sills |
+| `pF`, `pR`, `bcF`, `bcR` | bumper paths from the top view `[[v, x], ...]`; caps and strips on the bumper `[v0, v1, z0, z1, material]` |
 | `fr`, `fm` | window frames: width and height of the raised bead in cm (2.4, .85), material |
 | `pp`, `cpf` | half plan outline traced from the top view; softer roof crown at the front `[exponent, from x, to x]` |
 | `gc` | window round the rear corner: outline in the side view, outline in the rear view |
