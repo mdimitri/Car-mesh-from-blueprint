@@ -86,6 +86,8 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `ks`, `xm` | side view shot in perspective: factor on the pixels per cm that follow from the drawn length, so that heights fit, and `[[drawn x, true x], ...]` that puts nose, axles and tail where the written dimensions want them |
 | `tr` as a pair, `dual` | track of the front and of the rear wheels when they differ; `dual: 1` on a vehicle with two axles gives the rear axle twin tyres (`tr` is then the middle of the outer tyre) |
 | `ds` | fields pressed into the side panels: `{b: [x0, x1, z0, z1], d: depth, e: width of the sloping edge}` (MAX, ULTRA, HIGH) |
+| `kv` | an end view or the top view drawn at another scale than the side view: `{front: 1.026}` |
+| `mx` | mirror depth in x: [before, behind] its centre |
 | `kx` | an end view drawn wider or narrower than it is high: `{front: factor}` brings it to the true width |
 | `zm` | end views whose heights differ from the side view: `{front: [[drawn z, true z], ...]}` stretches them piece by piece |
 | `gr` with `{t:[x0,x1,v0,v1]}`, `bd` with `whole`, `tu` with `e` | roof window drawn from above; gutter in one piece over the doors; tube with rounded ends |

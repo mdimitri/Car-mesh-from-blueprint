@@ -105,13 +105,13 @@ def straighten(g, t):
     if "r" in t: out["wheels"] = [(x, t["r"]) for x, _ in out["wheels"]]
     out["H"] = H
     if "top" in V:
-        v = V["top"]; kt = t.get("kp") or v.box[2] / L; m = v.mask; rows = np.where(m.sum(1) > .45 * m.shape[1])[0]; cy = t.get("vc", {}).get("top") or v.box[1] + (rows.min() + rows.max() + 1) / 2
+        v = V["top"]; kt = (t.get("kp") or v.box[2] / L) * t.get("kv", {}).get("top", 1); m = v.mask; rows = np.where(m.sum(1) > .45 * m.shape[1])[0]; cy = t.get("vc", {}).get("top") or v.box[1] + (rows.min() + rows.max() + 1) / 2
         out["top"] = [_warp(q, v.box[0] - 10 * kt, cy - 115 * kt, kt, L + 20, 230, t.get("top_nose", t.get("nose", "L")) == "R") for q in (g, full["top"])] + [dict(k=kt, x0=v.box[0], w=v.box[2], cy=cy, flip=t.get("top_nose", t.get("nose", "L")) == "R")]
     for r in ("front", "rear"):
         if r not in V: continue
         v = V[r]; m = v.mask
         if r in t.get("fb", {}): v.box = (*v.box[:3], v.box[3] * (1 - t["fb"][r] / H0))       # feet of the view, where a dimension line was taken in
-        kf = t.get("kp") or v.box[3] / H * t.get("kf", 1)
+        kf = (t.get("kp") or v.box[3] / H * t.get("kf", 1)) * t.get("kv", {}).get(r, 1)      # `kv`: end views or top view drawn a little larger than the side view
         band = m[int(.55 * m.shape[0]):int(.8 * m.shape[0])]; xs = np.where(band.mean(0) > .5)[0]; xs = xs if len(xs) else np.array([0, m.shape[1] - 1]); cx = v.box[0] + (xs.min() + xs.max() + 1) / 2 + t.get("cx", {}).get(r, 0) * kf; gy = v.box[1] + v.box[3]; cx = t.get("vc", {}).get(r, cx)
         wide = t.get("kx", {}).get(r, 1)                                # an end view drawn wider or narrower than it is high: brought to the true width
         out[r] = [_wide(_warp(q, cx - 115 * kf, gy - top * kf, kf, 230, top + 6, False), wide) for q in (g, full[r])] + [dict(k=kf, cx=cx, gy=gy, top=top)]

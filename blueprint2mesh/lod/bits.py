@@ -85,6 +85,7 @@ def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None, hub=No
     h = w / 2; o, n = openings(r, k)
     if double:                                                          # broad spokes, each with a long slot down its middle: (half slot width, slot from, slot to) as shares of the rim radius, first spoke at the top
         t = np.pi / n; o = [((x * np.cos(t) + y * np.sin(t)) * r, (y * np.cos(t) - x * np.sin(t)) * r) for x, y in ((.05, .4), (.22, .58), (.385, .76), (.37, .82), (0, .905), (-.37, .82), (-.385, .76), (-.22, .58), (-.05, .4))]
+    mesh = [[(x * r, y * r) for x, y in q] for q in slots.get("mesh", [])] if isinstance(slots, dict) and not total and total != 0 else []      # crossed spokes: several openings per step, full level only
     if isinstance(slots, dict): n, o, slots = slots["n"], [(x * r, y * r) for x, y in slots["p"]], None      # swirl spokes: one opening as traced, 9 points as shares of the rim radius
     if slots: n, a, b, c = slots[:4]; c = np.radians(c) * np.linspace(-1, 1, 7) + np.radians(slots[4] if len(slots) > 4 else 0); o = [(a * r * np.sin(q), a * r * np.cos(q)) for q in c] + [(b * r * np.sin(q), b * r * np.cos(q)) for q in c[::-1]]      # few long slots round the cap
     tr = [(r + .5, -h * .93), (r + 1.6, -h), (R - 2.8, -h * .98), (R - .8, -h * .86), (R, -h * .62), (R, h * .62), (R - .8, h * .86), (R - 2.8, h * .98), (r + 1.6, h), (r + .5, h * .93)]
@@ -110,7 +111,8 @@ def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None, hub=No
         S = min(seg, 24) if total else seg; fa = [(0, .37 * h), (r - .5, .39 * h), (r - .5, .86 * h), (r - 1.4, .88 * h), (r * .8, .84 * h), (r * .37, .68 * h), (r * .24, .64 * h), (r * .17, .66 * h), (r * .16, .71 * h), (0, .73 * h)] if k else [(0, .25 * h), (r - .5, .3 * h), (r - .5, .86 * h), (r - 1.2, .86 * h), (r * .9, .62 * h), (r * .7, .5 * h), (r * .55, .62 * h), (r * .5, .8 * h), (r * .3, .9 * h), (0, .93 * h)]
         hole = round_off(o, 1, 80).simplify(.02 if not total else .35); face = rev(fa, S)
         flat = total and slots and n > 14                               # too many narrow slots to cut at this level: laid on as flat dark pieces
-        for i in range(0 if flat else n): face -= ex(hole, 0, 2 * h).rotate((0, 360 / n * i, 0))
+        for hole in [round_off(q, 1, 80).simplify(.02) for q in mesh] or [hole]:
+            for i in range(0 if flat else n): face -= ex(hole, 0, 2 * h).rotate((0, 360 / n * i, 0))
         if double and (not total or total > 400):
             a, b, c = (q * r for q in double); g = Polygon([(-a, b), (a, b), (a, c), (-a, c)]).buffer(.3, quad_segs=1)
             for i in range(n): face -= ex(g, 0, 2 * h).rotate((0, 360 / n * i, 0))
