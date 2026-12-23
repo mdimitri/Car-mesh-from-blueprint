@@ -469,7 +469,7 @@ class Vehicle:
     def visible(s, d, V, T, N, m, sk):
         """only what can be seen from outside: no black inside, no backs of plates; the back faces are drawn black instead"""
         m = np.asarray(m, object); u = K.unit(K.facen(V, T)); z = V[T][:, :, 2].max(1)
-        if sk: keep = (m != "underbody") | (u[:, 2] < -.9) & (z < s.S.floor + 1)
+        if sk: keep = (m != "underbody") | (u[:, 2] < -.9) & (z < max(s.S.floor + 1, s.t.get("fl") or 0))
         if sk and s.t.get("cut"):                                       # the faces left where the lower edge was cut to the drawing close the car from below
             C = V[T].mean(1); e = unary_union([poly_(q).boundary for q in s.t["cut"]]); keep |= (m == "underbody") & (shapely.distance(e, shapely.points(C[:, 0], C[:, 2])) < .8)
         elif d.get("fld") or d["crease"] or d["n"].startswith("handle"): keep = np.ones(len(T), bool)

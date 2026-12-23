@@ -53,6 +53,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `hp`, `hr`, `hs` | hood that wraps round the wings: outline in the front view, rear edge in the top view `[[x, v], ...]`, parts taken off in the side view; `hrl` = plainer rear edge for MEDIUM only |
 | `fla` | flared arches round the `ap` outlines: `[how far out, flat up to, gone at]` |
 | `cut` | side-view outlines removed from the body, for a nose or tail that ends higher than the sills |
+- `fl` (cm): when `cut` raises the floor in steps, faces that look down and lie below this height are kept as floor; set `scz` just above the highest step so the dark screens behind the wheels keep their full length.
 | `scz` | height at which the dark screens inside the arches start, when the sills are cut higher than the flat floor |
 | `pF`, `pR`, `bcF`, `bcR` | bumper paths from the top view `[[v, x], ...]`; caps and strips on the bumper `[v0, v1, z0, z1, material]` |
 | `fr`, `fm` | window frames: width and height of the raised bead in cm (2.4, .85), material |
