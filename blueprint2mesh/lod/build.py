@@ -630,7 +630,11 @@ def extras(spec, S):
     kit = {q.get("n") for q in spec.get("kit", [])}; kitl = tuple(f"{a}_{q['n']}_" for q in spec.get("kit", []) if "at" in q for a in ("cluster", "cover")); own = {q.get("name") for k in ("tubes", "extrusions", "boxes") for q in spec.get(k, [])}
     out = []; spec = {**spec, "axles": []}
     try: ps = build(spec)
-    except Exception: ps = build({k: [] if isinstance(q, list) else q for k, q in spec.items() if k not in ("hood", "hatch")} | {k: spec[k] for k in ("outline", "arches", "body_width_by_height", "plan_half_width", "crease", *kinds) if k in spec})     # only the blocks are needed here
+    except Exception:                                                   # only the blocks are needed here
+        bare = {k: [] if isinstance(q, list) else q for k, q in spec.items() if k not in ("hood", "hatch")} | {k: spec[k] for k in ("outline", "arches", "body_width_by_height", "plan_half_width", "crease", *kinds) if k in spec}
+        try: ps = build(bare)
+        except Exception:                                               # a bonnet much narrower than the cab: a body of even width will do to hang the blocks on
+            W = max(q[1] for q in spec["plan_half_width"]); ps = build(bare | dict(plan_half_width=[[q[0], W] for q in spec["plan_half_width"]]))
     for p in ps:
         b = p.name[:-2] if p.name[-2:] in ("_L", "_R") else p.name
         if b.startswith('seat'): p.mat = ['soft'] * len(p.F)

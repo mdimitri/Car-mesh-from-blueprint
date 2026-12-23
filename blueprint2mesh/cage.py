@@ -450,7 +450,9 @@ class Cage:
         loop += [B.v(side(p)) for p in refine([last, ring[0]])[1:-1]] + front[::-1]
         pts = np.array([B.V[i][:2] for i in loop])
         look = {tuple(np.round(p, 3)): i for p, i in zip(pts, loop)}
-        for t in _cdt(Polygon(np.round(pts, 3))):
+        try: floor = _cdt(Polygon(np.round(pts, 3)))
+        except shapely.errors.GEOSException: floor = []              # an axle behind the cab: no floor that can be filled, only the parts hung on the body are wanted then
+        for t in floor:
             t = t[::-1] if _ccw(t) else t                            # facing down
             B.tri(*[look[tuple(np.round(p, 3))] for p in t], "underbody")
         return B
