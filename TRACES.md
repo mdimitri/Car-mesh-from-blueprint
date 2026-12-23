@@ -73,6 +73,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `twv` | `[to, edge]`: tail doors of unequal width (with `twin`). The parting line moves to `to` cm, plus is the car's left; from `edge` cm outwards nothing moves. |
 | `ts` | 1 = the outline from above slides inwards with height. Use it for vans and other upright bodies whose sides lean in, otherwise the rear corners bulge at the top. `lame`: how strongly the long roof edge is evened out (1500 by default, 60 keeps the traced points). |
 | `ks`, `xm` | side view shot in perspective: factor on the pixels per cm that follow from the drawn length, so that heights fit, and `[[drawn x, true x], ...]` that puts nose, axles and tail where the written dimensions want them |
+| `ds` | fields pressed into the side panels: `{b: [x0, x1, z0, z1], d: depth, e: width of the sloping edge}` (MAX, ULTRA, HIGH) |
 | `kx` | an end view drawn wider or narrower than it is high: `{front: factor}` brings it to the true width |
 | `zm` | end views whose heights differ from the side view: `{front: [[drawn z, true z], ...]}` stretches them piece by piece |
 | `gr` with `{t:[x0,x1,v0,v1]}`, `bd` with `whole`, `tu` with `e` | roof window drawn from above; gutter in one piece over the doors; tube with rounded ends |

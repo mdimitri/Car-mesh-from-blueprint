@@ -141,6 +141,8 @@ class Surface:
         for q in s.t.get('fo', []):                                     # a fold pressed into the side: above the drawn line the panel steps in by d and comes back out over h
             p = q['l']; k = z - np.interp(x, [a for a, _ in p], [b for _, b in p]); on = step(x, p[0][0], p[0][0] + 8) * (1 - step(x, p[-1][0] - q.get('t', 4.), p[-1][0]))
             off = off + q.get('d', .9) * step(k, 0, q.get('w', 1.6)) * (1 - step(k, q.get('w', 1.6) + 1, q.get('h', 16.))) * on
+        for q in [] if s.simple else s.t.get('ds', []):                 # a field pressed into the side panel: b = x0, x1, z0, z1, depth d, width e of its sloping edge
+            x0, x1, z0, z1 = q['b']; e = q.get('e', 3.); off = off + q.get('d', 1.) * step(x, x0, x0 + e) * (1 - step(x, x1 - e, x1)) * step(z, z0, z0 + e) * (1 - step(z, z1 - e, z1))
         for x0, x1, p in s.t.get('tp', []):                             # the lower body draws in towards the end of the car: from x0 (nothing) to x1 (all), inset by height
             off = off + np.interp(z, [a for a, _ in p], [b for _, b in p]) * (step(x, x0, x1) if x1 > x0 else 1 - step(x, x1, x0))
         side = s.p0(x, y + sd if s.t.get('ts') else y) + off            # ts: the outline from above slides inwards with height, so that upright corners lean in with the sides
