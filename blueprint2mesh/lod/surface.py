@@ -73,7 +73,7 @@ class Surface:
         cr = t.get("cr"); gl = [min(q[1] for q in w) for w in t.get("g", [])]; xsill = []
         for w in t.get("g", []):
             q = np.array(w, float); lo = q[q[:, 1] < q[:, 1].min() + 9]; xsill += lo.tolist()
-        q = np.array(sorted(xsill)) if len(xsill) > 1 else np.array([[0, belt], [L, belt]]); a = np.clip(np.polyfit(q[:, 0], q[:, 1], 1)[0], -.03, .06) if np.ptp(q[:, 0]) > 40 else 0.; xm = q[:, 0].mean(); s.shift = lambda x: a * np.clip(x - xm, -150, 170)
+        q = np.array(sorted(xsill)) if len(xsill) > 1 else np.array([[0, belt], [L, belt]]); a = np.clip(np.polyfit(q[:, 0], q[:, 1], 1)[0], -.03, .06) if np.ptp(q[:, 0]) > 40 else 0.; a = t.get("shf", a); xm = q[:, 0].mean(); s.shift = lambda x: a * np.clip(x - xm, -150, 170)
         s.kr = t.get("kr", 5.); s.kn = t.get("kn", 4.); s.pow = t.get("cp", 2.4); s.arches = S["arches"]
         E_, C_ = s.t["E"], t["C"]; s.open = None
         if t.get("bed") and E_[3][0] - E_[2][0] < 30 and not t.get("g"):
