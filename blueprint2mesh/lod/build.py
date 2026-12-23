@@ -486,6 +486,7 @@ class Vehicle:
         if d.get("disc") and name in ("medium", "high"): return 30 if name == "medium" else 46      # an even polygon needs all its corners
         n = d["n"]; k = n if n.startswith(("glass_windscreen", "glass_rear", "glass_mirror")) else n.split("_")[0]; k = k.rstrip("_"); c = s.CAP.get(k, 20)
         if name == "medium": return c or 12
+        if name == "high" and n.startswith(("light_tail", "cluster_R", "cover_R")): return 44         # wraps round the corner: with fewer the inside pokes through
         if name == "high": return (int(c * (1.9 if k in ("cover", "cluster", "light", "reverse", "housing", "mirror", "bumper") else 1.4)) or 20)
         big_ = {"glass_windscreen": 200, "glass_rear": 160, "glass": 90, "seal": 170, "housing": 330, "mirror": 110, "glass_mirror": 60, "bumper": 700, "cover": 170, "cluster": 150, "reflector": 130, "light": 150, "slats": 260, "frame": 170, "cowl": 130, "handle": 110, "rub": 60, "ring": 60, "grille": 100, "roof": 260, "flare": 260}.get(k, 90)
         big_ *= 2.6 if d.get("long") else 1; return big_ * 1.6 if name == "max" else int(big_ * .62)
