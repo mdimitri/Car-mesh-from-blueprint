@@ -354,10 +354,11 @@ class Vehicle:
             x0, x1, z = sp["soft"]; R = box3(x0, x1, -9, 400, -z, 999); s.add("soft_top", B ^ R, "skin", parent="body"); B -= box3(x0 - .25, x1 + .25, -9, 400, -z - .25, 999)
         s.add("body", s.bed(B), "body"); s.pan = pan
         for q in t.get("so", []):                                       # flat-sided pieces standing on their own: load beds, mudguards, square bumpers, lamps in them
-            if q.get("lod") == ("hi" if low else "lo") or q.get("lod") == "high" and outl > .5 or q.get("lod") == "low" and outl <= .5: continue      # `high`: down to HIGH only, `low`: MEDIUM only
+            if q.get("lod") == ("hi" if low else "lo") or q.get("lod") == "high" and outl > .5 or q.get("lod") == "low" and outl <= .5: continue      # `high`: down to HIGH only, `low`: MEDIUM only; `max` and `ultra`: that level only
+            if q.get("lod") == "max" and outl > .1 or q.get("lod") == "ultra" and (low or outl < .1): continue
             if "wing" in q:
                 M, fld = s.wing(q["wing"]); M = s.cut_to(M, q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), solid=1, fld=fld, nt=q.get("nt", dict(max=2600, ultra=900, high=430, medium=200))); continue
-            M = s.solid(q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), crease=True, solid=1, mid=q.get("mid", 1), at_v=q.get("at_v", 0), **({"light": 1} if q["n"].startswith("light_") else {}), **({"kind": "plate", "end": q["end"]} if q["n"].startswith("plate") else {}))
+            M = s.solid(q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), crease=True, solid=1, whole=q.get("whole", 0), mid=q.get("mid", 1), at_v=q.get("at_v", 0), **({"light": 1} if q["n"].startswith("light_") else {}), **({"kind": "plate", "end": q["end"]} if q["n"].startswith("plate") else {}))
         mi = sp.get("mirror")
         if mi:
             for n, M, mat, k in mirror(mi, s.half):
@@ -499,7 +500,7 @@ class Vehicle:
         for d in small: R[d["n"]] = s.piece(d, s.budget(d, lv, name), lv)
         used = 2 * sum(len(r[1]) for r in R.values()); room = (lv["total"] - fixed - used) / 2
         if room < .3 * lv["total"] / 2:                                 # too much spent on small parts
-            q = max((lv["total"] - fixed) * .62 / max(used, 1), .3); R = {d["n"]: s.piece(d, max(6, len(R[d["n"]][1]) * q), lv) for d in small}; room = (lv["total"] - fixed - 2 * sum(len(r[1]) for r in R.values())) / 2
+            q = max((lv["total"] - fixed) * .62 / max(used, 1), .3); keep = lambda d: d.get("solid") and (d.get("whole") or len(R[d["n"]][1]) <= 60); kept = 2 * sum(len(R[d["n"]][1]) for d in small if keep(d)); q = max(((lv["total"] - fixed) * .62 - kept) / max(used - kept, 1), .3); R = {d["n"]: R[d["n"]] if keep(d) else s.piece(d, max(6, len(R[d["n"]][1]) * q), lv) for d in small}; room = (lv["total"] - fixed - 2 * sum(len(r[1]) for r in R.values())) / 2
         room = max(room, .22 * lv["total"] / 2); w = {}
         G = dict(body=.53, hood=.06, hatch=.11, trunk=.08, door_F=.16, door_R=.14) if s.low else dict(body=.62, hood=.05, hatch=.09, trunk=.06, door_F=.13, door_R=.12)
         for d in skin: s.piece_full(d, lv); w[d["n"]] = G.get(d["n"].replace("upper_", ""), .1) * (.6 if any(q["n"] == "upper_" + d["n"] for q in skin) else ((1.4 if s.low else 2.) if d["tone"] == "bumper" else .8 if s.low else .5) if d.get("tone") else 1.)
@@ -516,7 +517,7 @@ class Vehicle:
             for _ in range(3):
                 for d in sorted(s.P, key=lambda d: -len(R[d["n"]][1])):
                     n0 = len(R[d["n"]][1]); q = lv["total"] / sum_()
-                    if n0 < 17 or q > .99: continue
+                    if n0 < 17 or q > .99 or d.get("solid") and n0 <= 60: continue
                     r = s.piece(d, max(12, n0 * max(q, .75) / (.86 if d in skin else 1.)), lv)
                     if not 0 < len(r[1]) < n0: continue
                     R[d["n"]] = r; e = abs(sum_() - lv["total"])
