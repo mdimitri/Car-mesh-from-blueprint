@@ -114,7 +114,7 @@ class Cage:
                     ol = self._cut_outline(ol, p[1], self._end(ol, p[0]))
         for q in spec["lamps"]:
             if q.get("wrap"):
-                for y in [*q["y"], *(c["at"] for c in q.get("cells", []) if c["where"] != "outer")]: ol = self._cut_outline(ol, y, q["end"])
+                for y in [*q["y"], *(c["at"] for c in q.get("cells", []) if c["where"] not in ("outer", "inner"))]: ol = self._cut_outline(ol, y, q["end"])
         for l in lines:
             for k in (0, -1):
                 j = min(range(len(ol)), key=lambda i: np.hypot(*np.subtract(ol[i]["e"], l[k])))
@@ -124,7 +124,7 @@ class Cage:
         for q in spec["lamps"]:
             if q.get("wrap"):
                 if q.get("inner_y", q["y"]) == q["y"]: q["inner_y"] = q["y"] = [snap(y, q["end"]) for y in q["y"]]
-                q["cells"] = [c if c["where"] == "outer" else dict(c, at=snap(c["at"], q["end"])) for c in q.get("cells", [])]
+                q["cells"] = [c if c["where"] in ("outer", "inner") else dict(c, at=snap(c["at"], q["end"])) for c in q.get("cells", [])]
         self.s = dict(spec, outline=ol, side_lines=lines)
         spec = self.s
         sc = spec["scale"]
@@ -266,7 +266,7 @@ class Cage:
                 poly = self.lamp_side(q)
                 reg.append((poly, _cell(q), "lamp_" + q["end"][0].upper()))
                 for c in q.get("cells", []):
-                    part = poly if c["where"] == "outer" else self._band(poly, c, 1)
+                    part = poly if c["where"] in ("outer", "inner") else self._band(poly, c, 1)
                     if part is not None: reg.append((part, _cell(c), "lamp_" + q["end"][0].upper()))
         recess = []
         for g in s["side_glass"]:
@@ -399,7 +399,7 @@ class Cage:
             if shape is None: continue
             tag = "lamp_" + q["end"][0].upper(); reg.append((shape, _cell(q), tag))
             for c in q.get("cells", []):
-                if c["where"] == "outer":
+                if c["where"] in ("outer", "inner"):
                     part = shape.intersection(Polygon([(-1e4, c["at"]), (1e4, c["at"]), (1e4, 1e4), (-1e4, 1e4)])); part = max(getattr(part, "geoms", [part]), key=lambda k: k.area)
                 else:
                     if q.get("wrap"):

@@ -160,12 +160,12 @@ class Vehicle:
             inner = s.lamp_cut(q, -.5); s.add("cover_" + n + "_", s.lamp_cut(q, -.12) ^ lay(.1, .5, -2.5, -2.05), "lens", parent="body"); s.add("cluster_" + n + "_", s.lamp_cut(q, -.2) ^ lay(2.7, 3.4, -.35, .5), "trim" if fr else "reflector", parent="body")
             if not low and fr: s.add("reflector_" + n + "_", inner ^ s.shell(1.85, 2.6), "reflector", parent="body")
             rest = inner; body = lay(1., 1.7, -1.95, -.1)
-            for c in sorted(q["cells"], key=lambda c: -9999 if c["where"] == "corner" else 0 if c["where"] in ("outer", "between") else -c["at"] if c["where"] == "below" else c["at"]):   # from the ends of the lamp inwards
+            for c in sorted(q["cells"], key=lambda c: -9999 if c["where"] == "corner" else 0 if c["where"] in ("outer", "inner", "between") else -c["at"] if c["where"] == "below" else c["at"]):   # from the ends of the lamp inwards
                 if c["where"] == "between":                             # a pale band across a red lamp
                     a_, b_ = c["at"]; s.add(f"reverse_lamp_{i}_", rest ^ body ^ box3(-99, 9999, -9, 400, a_ + .5, b_ - .5), c["mat"], light=1); rest = rest - box3(-99, 9999, -9, 400, a_ - .5, b_ + .5); continue
                 if c["where"] == "corner": v_, z_ = c["at"]; k = box3(-99, 9999, -9, v_ - .4, z_ + .5, 999); s.add(f"reverse_lamp_{i}_", rest ^ body ^ k, c["mat"], light=1); rest = rest - box3(-99, 9999, -9, v_ + .4, z_ - .5, 999); continue      # the inner upper cell
                 at_ = c["at"]; z = -at_; far = 400
-                f = {"below": box3(-99, 9999, -9, far, 0, z - .5), "above": box3(-99, 9999, -9, far, z + .5, 999), "outer": box3(-99, 9999, abs(at_) + .5, far, 0, 999)}[c["where"]]; g = {"below": box3(-99, 9999, -9, far, z + .5, 999), "above": box3(-99, 9999, -9, far, 0, z - .5), "outer": box3(-99, 9999, -9, abs(at_) - .5, 0, 999)}[c["where"]]
+                f = {"below": box3(-99, 9999, -9, far, 0, z - .5), "above": box3(-99, 9999, -9, far, z + .5, 999), "outer": box3(-99, 9999, abs(at_) + .5, far, 0, 999), "inner": box3(-99, 9999, -9, abs(at_) - .5, 0, 999)}[c["where"]]; g = {"below": box3(-99, 9999, -9, far, z + .5, 999), "above": box3(-99, 9999, -9, far, 0, z - .5), "outer": box3(-99, 9999, -9, abs(at_) - .5, 0, 999), "inner": box3(-99, 9999, abs(at_) + .5, far, 0, 999)}[c["where"]]
                 piece = rest ^ f ^ body
                 if piece.volume() > .5 and (rest ^ g ^ body).volume() > .5: s.add(c["tag"] + ("" if c["tag"][-2:] in ("_F", "_R") else "_") if c["tag"] != "light_tail" else f"reverse_lamp_{i}_", piece, c["mat"], light=1); rest = rest ^ g
             tag = q["tag"]; nm = tag if tag[-2:] in ("_F", "_R") else tag + "_"

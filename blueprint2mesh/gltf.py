@@ -14,7 +14,7 @@ MATERIALS = {  # base colour, metallic, roughness, emissive
     "headlight_lens": ((.88, .9, .86), 0, .12, (0, 0, 0)), "taillight_lens": ((.6, .01, .015), 0, .2, (0, 0, 0)),
     "paint2": ((.75, .73, .66), .1, .45, None), "canopy": ((.55, .10, .12), 0, .8, None),
     "beacon": ((.02, .10, .8), 0, .15, (0, 0, 0)), "wood": ((.30, .17, .08), 0, .8, None), "soft": ((.035, .035, .04), 0, .9, None), "canvas": ((.16, .18, .10), 0, .95, None),
-    "whitewall": ((.8, .79, .74), 0, .8, None),
+    "silver": ((.56, .57, .6), .75, .32, None), "whitewall": ((.8, .79, .74), 0, .8, None),
     "chrome": ((.7, .71, .73), 1, .22, None),
     "lens": ((.93, .96, 1.0, .16), 0, .04, None), "reflector": ((.62, .63, .65), .9, .25, None),
     "indicator_lens": ((.95, .33, .02), 0, .2, (0, 0, 0)), "reverse_lens": ((.8, .8, .78), 0, .2, (0, 0, 0)),

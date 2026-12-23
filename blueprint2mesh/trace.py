@@ -351,7 +351,7 @@ def build_spec(t: dict, g) -> dict:
             if wh_ == "outer":                                        # stay clear of the body corner
                 y = first.get("inner_y", first["y"]); lim = min([half(d["e"][0], d["e"][1]) for d in o if (d["e"][0] < mid) == (first["end"] == "front") and y[0] - 4 < d["e"][1] < y[1] + 4] or [W])
                 at = at if exact else min(at, lim - 4)
-            first.setdefault("cells", []).append(dict(where=wh_, at=at if wh_ == "outer" else -at, mat=lens[k][1], tag=lens[k][2]))
+            first.setdefault("cells", []).append(dict(where=wh_, at=at if wh_ in ("outer", "inner") else -at, mat=lens[k][1], tag=lens[k][2]))
     cr = t.get("cr"); zt = P["grille_top"]["e"]; tt = P["tail_ridge"]["e"]
     crease = [zt, *[[x, -z] for x, z in cr], tt] if cr else [[E[1][0] - 20, -E[1][1] + 9], [E[1][0] + 30, -E[1][1] + 8], [tt[0] - 25, tt[1] + 2]]
     # ---- glass front and rear, hood, lids
