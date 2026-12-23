@@ -355,7 +355,7 @@ class Vehicle:
         s.add("body", s.bed(B), "body"); s.pan = pan
         for q in t.get("so", []):                                       # flat-sided pieces standing on their own: load beds, mudguards, square bumpers, lamps in them
             if q.get("lod") == ("hi" if low else "lo") or q.get("lod") == "high" and outl > .5 or q.get("lod") == "low" and outl <= .5: continue      # `high`: down to HIGH only, `low`: MEDIUM only; `max` and `ultra`: that level only
-            if q.get("lod") == "max" and outl > .1 or q.get("lod") == "ultra" and (low or outl < .1): continue
+            if q.get("lod") == "max" and outl > .1 or q.get("lod") == "ultra" and (low or outl < .1) or q.get("lod") == "highonly" and (not low or outl > .5): continue
             if "wing" in q:
                 M, fld = s.wing(q["wing"]); M = s.cut_to(M, q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), solid=1, fld=fld, nt=q.get("nt", dict(max=2600, ultra=900, high=430, medium=200))); continue
             M = s.solid(q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), crease=True, solid=1, whole=q.get("whole", 0), mid=q.get("mid", 1), at_v=q.get("at_v", 0), **({"nt": q["nt"]} if q.get("nt") else {}), **({"light": 1} if q["n"].startswith("light_") else {}), **({"kind": "plate", "end": q["end"]} if q["n"].startswith("plate") else {}))
