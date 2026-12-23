@@ -80,9 +80,11 @@ def openings(r, k):
     return o, k
 
 
-def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None, hub=None):
+def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None, hub=None, double=None):
     """tyre radius R, rim radius r, width w, k spokes; V (cm, about the hub, outside = +y), T, N, materials"""
     h = w / 2; o, n = openings(r, k)
+    if double:                                                          # broad spokes, each with a long slot down its middle: (half slot width, slot from, slot to) as shares of the rim radius, first spoke at the top
+        t = np.pi / n; o = [((x * np.cos(t) + y * np.sin(t)) * r, (y * np.cos(t) - x * np.sin(t)) * r) for x, y in ((.05, .4), (.22, .58), (.385, .76), (.37, .82), (0, .905), (-.37, .82), (-.385, .76), (-.22, .58), (-.05, .4))]
     if slots: n, a, b, c = slots[:4]; c = np.radians(c) * np.linspace(-1, 1, 7) + np.radians(slots[4] if len(slots) > 4 else 0); o = [(a * r * np.sin(q), a * r * np.cos(q)) for q in c] + [(b * r * np.sin(q), b * r * np.cos(q)) for q in c[::-1]]      # few long slots round the cap
     tr = [(r + .5, -h * .93), (r + 1.6, -h), (R - 2.8, -h * .98), (R - .8, -h * .86), (R, -h * .62), (R, h * .62), (R - .8, h * .86), (R - 2.8, h * .98), (r + 1.6, h), (r + .5, h * .93)]
     if white: j = len(tr) - 2; tr = [*tr[:j], (white, h * .995), *tr[j:]]
@@ -108,6 +110,9 @@ def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None, hub=No
         hole = round_off(o, 1, 80).simplify(.02 if not total else .35); face = rev(fa, S)
         flat = total and slots and n > 14                               # too many narrow slots to cut at this level: laid on as flat dark pieces
         for i in range(0 if flat else n): face -= ex(hole, 0, 2 * h).rotate((0, 360 / n * i, 0))
+        if double and (not total or total > 400):
+            a, b, c = (q * r for q in double); g = Polygon([(-a, b), (a, b), (a, c), (-a, c)]).buffer(.3, quad_segs=1)
+            for i in range(n): face -= ex(g, 0, 2 * h).rotate((0, 360 / n * i, 0))
         if not total and k:
             for i in range(5): a = np.pi / 5 * (2 * i + 1); face -= ex(Point(.255 * r * np.sin(a), .255 * r * np.cos(a)).buffer(.7, quad_segs=2), .55 * h, 2 * h)
         ps = [(rev(tr, S), "tire"), (rev([(r - .8, -h * .91), (r + .55, -h * .92), (r + .55, h * .94), (r, h * .97), (r - .8, h * .88)], S), "rim"), (face, "rim"), (rev([(0, .13 * h), (r * .74, .13 * h), (r * .74, .28 * h), (0, .28 * h)], max(8, S * 3 // 4)), "rim_dark"), (rev([(0, -.8 * h), (r - .7, -.8 * h), (r - .7, -.27 * h), (0, -.27 * h)], S), "underbody")]
