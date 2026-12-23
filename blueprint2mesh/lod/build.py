@@ -489,7 +489,7 @@ class Vehicle:
         big_ *= 2.6 if d.get("long") else 1; return big_ * 1.6 if name == "max" else int(big_ * .62)
 
     def level(s, name, extra=None):
-        lv = LEVELS[name]; s.max = name == "max"; s.name = name; s.wskin = .3; extra = extra or []; tot = sum(len(p.F) for p in extra); lim = .3 * lv["total"]
+        lv = dict(LEVELS[name], total=s.t["med_total"]) if name == "medium" and s.t.get("med_total") else LEVELS[name]; s.max = name == "max"; s.name = name; s.wskin = .3; extra = extra or []; tot = sum(len(p.F) for p in extra); lim = .3 * lv["total"]
         for p in extra if tot > lim else []:                           # truck bodies and racks: fewer triangles at the lower levels
             if len(p.F) > 40 and len(set(p.mat)) == 1:
                 v, i = np.unique(np.round(p.V / 10, 3), axis=0, return_inverse=True); v, f = K.reduce(v, i.reshape(-1)[np.asarray(p.F)], max(24, len(p.F) * lim / tot), False, None, .12, .4)
@@ -598,7 +598,7 @@ class Vehicle:
         for n, x, v, r, rim, wd, sp, st, dual in todo:
             key = (r, rim, wd, sp, dual)
             if key not in made:
-                tot = None if name == "max" and k > .9 else int(lv["wheel"] * k) if lv["wheel"] else 0; made[key] = wheel(r, rim, wd, min(sp or 0, 14), lv["seg"] if name != "medium" or len(todo) < 4 else 12, tot, s.t.get("wh_w"), s.t.get("wh_s"), s.t.get("wh_e") if name in ("max", "ultra") else None, s.t.get("wh_b"), s.t.get("wh_d"))
+                tot = None if name == "max" and k > .9 else int(lv["wheel"] * k) if lv["wheel"] else 0; made[key] = wheel(r, rim, wd, min(sp or 0, 14), lv["seg"] if name != "medium" or len(todo) < 4 and not s.t.get("wh_seg") else s.t.get("wh_seg", 12), tot, s.t.get("wh_w"), s.t.get("wh_s"), s.t.get("wh_e") if name in ("max", "ultra") else None, s.t.get("wh_b"), s.t.get("wh_d"))
                 if dual and name != "max":                                        # behind the outer wheel only the tread and the inner wall of the second tyre are seen
                     V, T, N, m = made[key]; n_ = lv["seg"]; a = np.arange(n_) / n_ * 2 * np.pi; ring = lambda k, y: np.c_[k * r * np.sin(a), np.full(n_, y), k * r * np.cos(a)]; y0, y1 = -wd / 2 - 3 - wd, -wd / 2 - 3; Q = np.vstack([ring(1, y1), ring(1, y0), ring(.45, y0)]); i = np.arange(n_); j = (i + 1) % n_
                     U = np.vstack([np.c_[i, j, i + n_], np.c_[j, j + n_, i + n_], np.c_[i + n_, j + n_, i + 2 * n_], np.c_[j + n_, j + 2 * n_, i + 2 * n_]]); R_ = np.c_[np.sin(a), 0 * a, np.cos(a)]; M_ = np.vstack([R_, R_, 0 * R_ - [0, 1, 0]]); M2 = M_[U].copy(); M2[2 * n_:] = [0, -1, 0]
