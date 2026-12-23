@@ -112,6 +112,10 @@ def straighten(g, t):
         band = m[int(.55 * m.shape[0]):int(.8 * m.shape[0])]; xs = np.where(band.mean(0) > .5)[0]; xs = xs if len(xs) else np.array([0, m.shape[1] - 1]); cx = v.box[0] + (xs.min() + xs.max() + 1) / 2 + t.get("cx", {}).get(r, 0) * kf; gy = v.box[1] + v.box[3]; cx = t.get("vc", {}).get(r, cx)
         wide = t.get("kx", {}).get(r, 1)                                # an end view drawn wider or narrower than it is high: brought to the true width
         out[r] = [_wide(_warp(q, cx - 115 * kf, gy - top * kf, kf, 230, top + 6, False), wide) for q in (g, full[r])] + [dict(k=kf, cx=cx, gy=gy, top=top)]
+        if r in t.get("zm", {}):                                        # heights that differ from the side view: [drawn, true] pairs
+            u, w = np.array(sorted(t["zm"][r]), float).T; h, wd = out[r][0].shape[:2]; y = top - np.arange(h) / S
+            my = (top - np.interp(y, w, u, left=np.nan, right=np.nan)) * S; my = np.where(np.isnan(my), -9, my).astype(np.float32)[:, None].repeat(wd, 1)
+            mx = np.arange(wd, dtype=np.float32)[None].repeat(h, 0); out[r][:2] = [cv2.remap(q, mx, my, cv2.INTER_LINEAR, borderValue=b) for q, b in zip(out[r][:2], (255, 0))]
     return out
 
 
