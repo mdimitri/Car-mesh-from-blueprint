@@ -351,7 +351,7 @@ class Cage:
             rg = s["rear_glass"]; base = "glass_base" if "glass_base" in self.idx else "tail_top"
             a, b = self.u_at("roof_rear", base, rg["top"]), self.u_at("roof_rear", base, rg["bottom"])
             w0, w1, c = rg["half"][0], rg["half"][1], 5
-            pane([(a, 0), (a, w0 - c), (a + c, w0), (b - c, w1), (b, w1 - c), (b, 0)], "glass", lid if lid and a > U[self.idx[s["hatch"].get("from", "roof_rear")]] else None)
+            if b - a > 2 * c: pane([(a, 0), (a, w0 - c), (a + c, w0), (b - c, w1), (b, w1 - c), (b, 0)], "glass", lid if lid and a > U[self.idx[s["hatch"].get("from", "roof_rear")]] else None)
         if s.get("bed"):
             b = s["bed"]; i0, i1 = self.idx[b.get("from", "glass_base")], self.idx[b.get("to", "tail_top")]
             if "end" in b:                                           # an open cockpit that stops before the tail
