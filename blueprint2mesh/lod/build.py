@@ -251,7 +251,7 @@ class Vehicle:
                 if e: s.P.append(dict(n="seal_" + name, mat=t.get("fm", "trim"), crease=False, parent=par, loops=e, cen=any(not c for _, c in e)))
             if low and outl < .5: s.add("glass_" + name, cutter(-.1) ^ s.shell(-.35, .9), "glass", parent=par); c = cutter(-.2) - s.In(2.2)      # lies inside the frame
             elif low: s.add("glass_" + name, cutter(.1) ^ s.shell(-s.up, .5), "glass", parent=par); c = cutter(-3.) - s.In(2.2)
-            else: s.add("glass_" + name, cutter(-seal - .02) ^ s.shell(.4, 1.3), "glass", parent=par); c = cutter(0) - s.In(2.2)
+            else: s.add("glass_" + name, cutter(-seal - .02) ^ s.shell(.4, 1.3), "glass", parent=par); c = cutter(0) - (deeper if len(sp.get("side_glass", [])) > 5 and outl > .1 else s.In(2.2))
             if outl > .5 and len(sp.get("side_glass", [])) + len(t.get("gr", [])) > 5: return      # a bus with many windows: at the lowest level the panes lie on a closed skin
             if host in pan: pan[host] = pan[host] - c
             else: B = B - c
@@ -358,7 +358,7 @@ class Vehicle:
             if q.get("lod") == "max" and outl > .1 or q.get("lod") == "ultra" and (low or outl < .1): continue
             if "wing" in q:
                 M, fld = s.wing(q["wing"]); M = s.cut_to(M, q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), solid=1, fld=fld, nt=q.get("nt", dict(max=2600, ultra=900, high=430, medium=200))); continue
-            M = s.solid(q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), crease=True, solid=1, whole=q.get("whole", 0), mid=q.get("mid", 1), at_v=q.get("at_v", 0), **({"light": 1} if q["n"].startswith("light_") else {}), **({"kind": "plate", "end": q["end"]} if q["n"].startswith("plate") else {}))
+            M = s.solid(q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), crease=True, solid=1, whole=q.get("whole", 0), mid=q.get("mid", 1), at_v=q.get("at_v", 0), **({"nt": q["nt"]} if q.get("nt") else {}), **({"light": 1} if q["n"].startswith("light_") else {}), **({"kind": "plate", "end": q["end"]} if q["n"].startswith("plate") else {}))
         mi = sp.get("mirror")
         if mi:
             for n, M, mat, k in mirror(mi, s.half):
@@ -500,7 +500,7 @@ class Vehicle:
         for d in small: R[d["n"]] = s.piece(d, s.budget(d, lv, name), lv)
         used = 2 * sum(len(r[1]) for r in R.values()); room = (lv["total"] - fixed - used) / 2
         if room < .3 * lv["total"] / 2:                                 # too much spent on small parts
-            q = max((lv["total"] - fixed) * .62 / max(used, 1), .3); keep = lambda d: d.get("solid") and (d.get("whole") or len(R[d["n"]][1]) <= 60); kept = 2 * sum(len(R[d["n"]][1]) for d in small if keep(d)); q = max(((lv["total"] - fixed) * .62 - kept) / max(used - kept, 1), .3); R = {d["n"]: R[d["n"]] if keep(d) else s.piece(d, max(6, len(R[d["n"]][1]) * q), lv) for d in small}; room = (lv["total"] - fixed - 2 * sum(len(r[1]) for r in R.values())) / 2
+            q = max((lv["total"] - fixed) * .62 / max(used, 1), .3); keep = lambda d: d.get("solid") and (d.get("whole") or len(R[d["n"]][1]) <= 60); kept = 2 * sum(len(R[d["n"]][1]) for d in small if keep(d)); q = max(((lv["total"] - fixed) * .62 - kept) / max(used - kept, 1), .3); R = {d["n"]: R[d["n"]] if keep(d) else s.piece(d, max(6, len(R[d["n"]][1]) * (1. if not s.low and d["n"].startswith("glass_") else q)), lv) for d in small}; room = (lv["total"] - fixed - 2 * sum(len(r[1]) for r in R.values())) / 2
         room = max(room, .22 * lv["total"] / 2); w = {}
         G = dict(body=.53, hood=.06, hatch=.11, trunk=.08, door_F=.16, door_R=.14) if s.low else dict(body=.62, hood=.05, hatch=.09, trunk=.06, door_F=.13, door_R=.12)
         for d in skin: s.piece_full(d, lv); w[d["n"]] = G.get(d["n"].replace("upper_", ""), .1) * (.6 if any(q["n"] == "upper_" + d["n"] for q in skin) else ((1.4 if s.low else 2.) if d["tone"] == "bumper" else .8 if s.low else .5) if d.get("tone") else 1.)
@@ -596,7 +596,7 @@ class Vehicle:
             key = (r, rim, wd, sp, dual)
             if key not in made:
                 tot = None if name == "max" and k > .9 else int(lv["wheel"] * k) if lv["wheel"] else 0; made[key] = wheel(r, rim, wd, min(sp or 0, 14), lv["seg"] if name != "medium" or len(todo) < 4 else 12, tot, s.t.get("wh_w"), s.t.get("wh_s"), s.t.get("wh_e") if name in ("max", "ultra") else None, s.t.get("wh_b"))
-                if dual and s.low:                                        # behind the outer wheel only the tread and the inner wall of the second tyre are seen
+                if dual and name != "max":                                        # behind the outer wheel only the tread and the inner wall of the second tyre are seen
                     V, T, N, m = made[key]; n_ = lv["seg"]; a = np.arange(n_) / n_ * 2 * np.pi; ring = lambda k, y: np.c_[k * r * np.sin(a), np.full(n_, y), k * r * np.cos(a)]; y0, y1 = -wd / 2 - 3 - wd, -wd / 2 - 3; Q = np.vstack([ring(1, y1), ring(1, y0), ring(.45, y0)]); i = np.arange(n_); j = (i + 1) % n_
                     U = np.vstack([np.c_[i, j, i + n_], np.c_[j, j + n_, i + n_], np.c_[i + n_, j + n_, i + 2 * n_], np.c_[j + n_, j + 2 * n_, i + 2 * n_]]); R_ = np.c_[np.sin(a), 0 * a, np.cos(a)]; M_ = np.vstack([R_, R_, 0 * R_ - [0, 1, 0]]); M2 = M_[U].copy(); M2[2 * n_:] = [0, -1, 0]
                     if (np.cross(Q[U[0, 1]] - Q[U[0, 0]], Q[U[0, 2]] - Q[U[0, 0]]) * M2[0, 0]).sum() < 0: U = U[:, ::-1]; M2 = M2[:, ::-1]
