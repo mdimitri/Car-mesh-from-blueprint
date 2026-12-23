@@ -675,7 +675,9 @@ def build(t, g, levels=("max", "ultra", "high", "medium")):
     for pair, low in ((("max",), False), (("ultra",), False), (("high", "medium"), True)) if fine_dv else ((("max", "ultra"), False), (("high", "medium"), True)):
         todo = [l for l in pair if l in levels]
         if not todo: continue
-        v = Vehicle(t if "max" in pair else lean, g, low)
+        tv = t if "max" in pair else lean
+        if low and any(q.get("lod") == "hi" for q in tv.get("dv") or []): tv = {**tv, "dv": [q for q in tv["dv"] if q.get("lod") != "hi"]}      # 'hi': MAX and ULTRA only
+        v = Vehicle(tv, g, low)
         ex = extras(coarse(v.spec) if low else v.spec, v.S)
         fine = tuple(q["n"] for q in t.get("tu") or [] if q.get("lod") == "high") or ("-",); finest = tuple(q["n"] for q in t.get("tu") or [] if q.get("lod") == "hi") or ("-",); plain = tuple(q["n"] for q in t.get("tu") or [] if q.get("lod") == "low") or ("-",)      # plain: simple copies for MEDIUM only
         for l in todo:
