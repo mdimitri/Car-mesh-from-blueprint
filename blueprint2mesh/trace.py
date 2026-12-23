@@ -361,7 +361,7 @@ def build_spec(t: dict, g) -> dict:
     eT, eB = half(*E[2]), half(*E[1])
     spec = dict(_comment="Built from traces/; units are centimetres, y = minus height.", scale=dict(x0=x_mid, ground=0, sx=10, sy=10, sz=10), floor=-floor, sill=-sill,
         body_width_by_height=width, plan_half_width=plan, bow_power=t.get("bp", 3), outline=o, crease=crease, side_lines=grid + [[[x, -z] for x, z in l] for l in t.get("ln", [])], arches=arches,
-        arch_steps=14, wheel=dict(radius=(r1 + r2) / 2, width=t.get("tw", 21), track_v=[t.get("tr", W - t.get("tw", 21) / 2 - 2.5)] * 2, rim=t.get("ri", .66) * r1, spokes=t.get("k", 0), seg=26),
+        arch_steps=14, wheel=dict(radius=(r1 + r2) / 2, width=t.get("tw", 21), track_v=t["tr"] if isinstance(t.get("tr"), list) else [t.get("tr", W - t.get("tw", 21) / 2 - 2.5)] * 2, rim=t.get("ri", .66) * r1, spokes=t.get("k", 0), seg=26),
         doors=[dict(name=n, outline=[list(q) for q in list(c.exterior.coords)[:-1]]) for n, c in doors], side_glass=glass, trim_width=t.get("tm", 1.5),
         windscreen=dict(top=-ws[2], bottom=-ws[3], inset=[max(eB - ws[1], 2.2) if ws[1] else 6, max(eT - ws[0], 2.2) if ws[0] else 4.5]))
     if not t.get("nohood"):

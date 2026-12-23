@@ -370,7 +370,7 @@ class Vehicle:
         M = None; b = q.get("box")
         if "hull" in q: M = M3.batch_hull([s.solid(k) for k in q["hull"]])
         if "rev" in q: r = [(max(a, 0), b_) for a, b_ in q["rev"]]; n = q.get("seg", 40) if not s.low else q.get("low", (12, 8))[0 if s.outl < .5 else 1]; M = m3.CrossSection([np.array(orient(Polygon(r)).exterior.coords)[:-1]]).revolve(n).rotate((0, 0, 180 / n)); M = (M.rotate((0, 90, 0)) if q.get("ax", "x") == "x" else M.rotate((-90, 0, 0)) if q["ax"] == "y" else M).rotate((0, -q.get("tilt", 0), 0)).scale((1, q.get("sv", 1), 1)).translate(q["at"])
-        for v, far in (("side", (-9, 300)), ("front", (-90, 990)), ("top", (-90, 400))):
+        for v, far in (("side", (-9, 300)), ("front", (-90, 1600)), ("top", (-90, 400))):
             if v in q: k = s.pr(Polygon(q[v]).buffer(0), v, *(q["y"] if v == "side" and "y" in q else far)); M = k if M is None else M ^ k
         if b: k = box3(*b); M = k if M is None else M ^ k
         if q.get("skin") is not None: M = M ^ s.In(-q["skin"])          # ends on the skin of the car, standing out by this much
@@ -591,7 +591,7 @@ class Vehicle:
             left = p.name.endswith("L") or (not p.name.endswith("R") and p.V[:, 1].mean() > 0); y = p.V[:, 1].copy(); w = np.where(np.abs(y) < edge, to + y * ((edge - to) if left else (edge + to)) / edge, y)
             p.V[:, 0] += (hull(np.abs(w) / 1000, 0) - hull(np.abs(y) / 1000, 0)) @ c; p.V[:, 1] = w; p.pivot = tuple(p.V.mean(0))
     def wheels(s, lv, name, k):
-        w = s.spec["wheel"]; out = []; todo = [(a["end"], a["axle"][0], w["track_v"][0 if a["end"] == "F" else 1], w["radius"], w["rim"], w["width"], w.get("spokes", 0), a["end"] == "F", 0) for a in s.spec["arches"]] + [(a["n"], a["x"], a["v"], a["r"], a["rim"], a["w"], a.get("k", 0), a.get("steer"), a.get("dual")) for a in s.spec.get("axles", [])]; made = {}
+        w = s.spec["wheel"]; out = []; todo = [(a["end"], a["axle"][0], w["track_v"][0 if a["end"] == "F" else 1], w["radius"], w["rim"], w["width"], w.get("spokes", 0), a["end"] == "F", int(a["end"] == "R" and len(s.spec["arches"]) == 2 and bool(s.t.get("dual")))) for a in s.spec["arches"]] + [(a["n"], a["x"], a["v"], a["r"], a["rim"], a["w"], a.get("k", 0), a.get("steer"), a.get("dual")) for a in s.spec.get("axles", [])]; made = {}
         for n, x, v, r, rim, wd, sp, st, dual in todo:
             key = (r, rim, wd, sp, dual)
             if key not in made:
