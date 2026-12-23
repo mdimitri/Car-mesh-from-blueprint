@@ -11,6 +11,7 @@ MATERIALS = {  # base colour, metallic, roughness, emissive
     "slat": ((.10, .10, .105), .1, .5, None), "plate": ((.85, .85, .82), 0, .5, None),
     "tire": ((.022, .022, .024), 0, .9, None), "rim": ((.55, .56, .58), .8, .35, None),
     "rim_dark": ((.05, .05, .055), .5, .5, None), "mirror": ((.6, .65, .7), 1, .05, None),
+    "white": ((.86, .87, .87), 0, .45, (0, 0, 0)), "red": ((.62, .02, .02), 0, .45, (0, 0, 0)),          # markings: crosses, stripes, letters
     "headlight_lens": ((.88, .9, .86), 0, .12, (0, 0, 0)), "taillight_lens": ((.6, .01, .015), 0, .2, (0, 0, 0)),
     "paint2": ((.75, .73, .66), .1, .45, None), "canopy": ((.55, .10, .12), 0, .8, None),
     "beacon": ((.02, .10, .8), 0, .15, (0, 0, 0)), "wood": ((.30, .17, .08), 0, .8, None), "soft": ((.035, .035, .04), 0, .9, None), "canvas": ((.16, .18, .10), 0, .95, None),

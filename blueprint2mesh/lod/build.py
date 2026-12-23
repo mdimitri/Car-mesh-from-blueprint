@@ -237,7 +237,7 @@ class Vehicle:
             panel(hat["name"], lambda g: (s.pr(rp, "front", c0 - 30, L + 40, g) ^ s.pr(tp, "top", 0, ztop, g)) - allcut)
         dp = {d["name"]: poly_([(x, -y) for x, y in d["outline"]]) for d in sp.get("doors", [])}
         for n, q in (t.get("do") or {}).items(): dp[n] = poly_(q)      # door outline as traced
-        ar_ = unary_union([Point(a["axle"][0], -a["axle"][1]).buffer(a["b"] + 2.6, quad_segs=16) for a in sp["arches"]])
+        ar_ = unary_union([poly_(o).buffer(1.6) if (o := (t.get("ap") or {}).get(str(i))) else Point(a["axle"][0], -a["axle"][1]).buffer(a["b"] + 2.6, quad_segs=16) for i, a in enumerate(sp["arches"])])
         for n, q in dp.items():                                         # no notches from the way the outline was put together
             k = q.buffer(9, join_style="mitre", mitre_limit=1.4).buffer(-9, join_style="mitre", mitre_limit=1.4).union(q).difference(unary_union([e.buffer(.6) for m, e in dp.items() if m != n] + [ar_])); k = big(k); k = big(k.intersection(big(k.buffer(-4)).buffer(6.5))) if k.area > 900 else k; dp[n] = big(big(k).buffer(-1.6).buffer(3.2, quad_segs=5).buffer(-1.6))
         for n, q in dp.items(): panel(n, lambda g: s.pr(q, "side", .35 * W, 250, g))
