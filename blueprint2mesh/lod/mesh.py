@@ -88,7 +88,7 @@ def volume(V, T): return np.einsum("ij,ij->i", V[T[:, 0]], np.cross(V[T[:, 1]], 
 def reduce(V, T, n, centre, w=None, loose=.25, q=.35):
     """quadric edge collapse down to n faces; a part cut on the centre line keeps its cut edge in the plane"""
     import pymeshlab
-    for k in (1, 1.15, 1.35, 1.7, 2.3, 3.2):
+    for k in (1, 1.15, 1.35, 1.7, 2.3, 3.2, 4.5, 6.5, 10):
         if n * k >= len(T): return V, T
         ms = pymeshlab.MeshSet(verbose=False); ms.add_mesh(pymeshlab.Mesh(V, T) if w is None else pymeshlab.Mesh(V, T, v_scalar_array=w))
         ms.meshing_decimation_quadric_edge_collapse(targetfacenum=int(n * k), qualitythr=q, preserveboundary=False, boundaryweight=30., preservenormal=True, preservetopology=True, optimalplacement=True, planarquadric=True, planarweight=.002, qualityweight=w is not None)
