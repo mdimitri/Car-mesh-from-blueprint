@@ -247,7 +247,7 @@ def build_spec(t: dict, g) -> dict:
     if lz: R = [q for q in R if abs(q[0] - lz) > 2.5] + [(lz, float(np.interp(lz, zs, tail)))]; R.sort(key=lambda q: -q[0])
     low = min(range(len(R)), key=lambda i: abs(R[i][0] - (lz or .42 * H)))
     low = max(low, 1)
-    for i, (z, x) in enumerate(R): add((max(x - br, lim_r), z), (x, z), "tail_ridge" if i == 0 else "tail_bottom" if i == low else None)
+    for i, (z, x) in enumerate(R): add((max(x - br, lim_r - (float(over(z, 0)) if t.get("ov") else 0)), z), (x, z), "tail_ridge" if i == 0 else "tail_bottom" if i == low else None)
     add((max(R[-1][1] - br - 2, lim_r), floor), (R[-1][1] - 2, floor), "rear_bottom")
     for key, b, lim in (("nl", bf, lim_f), ("tl", -br, lim_r)):        # what lies below the bumper as traced in the side view, from the floor upwards
         if t.get(key):
