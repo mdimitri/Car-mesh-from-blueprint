@@ -59,7 +59,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `do` | door outlines as traced, by name; `hd` = `[]` leaves the standard handles out |
 | `wh_seg` | corners of the tyres at MEDIUM (12 when the vehicle has four axles or more) |
 | `med_total` | triangles aimed at for MEDIUM (4900 when left out), for vehicles with many loose parts |
-| `ma`, `wh_s` | mirror on a rod, points of the rod; slots in the hub cap `[count, inner, outer radius as share of the rim, half angle]`, a fifth value turns them by so many degrees |
+| `ma`, `wh_s` | mirror on a rod, points of the rod; slots in the hub cap `[count, inner, outer radius as share of the rim, half angle]`, a fifth value turns them by so many degrees; or `{n: count, p: nine points of the first opening}` as shares of the rim radius (x to the rear, y up) for swirl spokes, together with `k` 5 |
 | `wh_e` | star in a ring on the hub cap, outer radius (MAX and ULTRA) |
 | `cup` | hollows behind the door handles, `[[x0, x1, z0, z1], ..]` in the side view (MAX and ULTRA) |
 | `nl`, `tl` | nose and tail below the bumper in the side view, `[[x, z], ..]` from the floor upwards |

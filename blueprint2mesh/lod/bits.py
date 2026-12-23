@@ -85,6 +85,7 @@ def wheel(R, r, w, k, seg, total=None, white=None, slots=None, star=None, hub=No
     h = w / 2; o, n = openings(r, k)
     if double:                                                          # broad spokes, each with a long slot down its middle: (half slot width, slot from, slot to) as shares of the rim radius, first spoke at the top
         t = np.pi / n; o = [((x * np.cos(t) + y * np.sin(t)) * r, (y * np.cos(t) - x * np.sin(t)) * r) for x, y in ((.05, .4), (.22, .58), (.385, .76), (.37, .82), (0, .905), (-.37, .82), (-.385, .76), (-.22, .58), (-.05, .4))]
+    if isinstance(slots, dict): n, o, slots = slots["n"], [(x * r, y * r) for x, y in slots["p"]], None      # swirl spokes: one opening as traced, 9 points as shares of the rim radius
     if slots: n, a, b, c = slots[:4]; c = np.radians(c) * np.linspace(-1, 1, 7) + np.radians(slots[4] if len(slots) > 4 else 0); o = [(a * r * np.sin(q), a * r * np.cos(q)) for q in c] + [(b * r * np.sin(q), b * r * np.cos(q)) for q in c[::-1]]      # few long slots round the cap
     tr = [(r + .5, -h * .93), (r + 1.6, -h), (R - 2.8, -h * .98), (R - .8, -h * .86), (R, -h * .62), (R, h * .62), (R - .8, h * .86), (R - 2.8, h * .98), (r + 1.6, h), (r + .5, h * .93)]
     if white: j = len(tr) - 2; tr = [*tr[:j], (white, h * .995), *tr[j:]]
