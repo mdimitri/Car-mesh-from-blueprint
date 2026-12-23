@@ -161,6 +161,8 @@ Before the first round, enlarge every view of the drawing and list every line in
 - From behind and in front: body tapering in below the bumpers, arch covers, spoiler, indicators in the bumper.
 - A two-tone body, white walls, rings and trim where the drawing shades them.
 
+For every closed band, also decide its material. A line drawing does not shade it, but a band along the doors, its continuation on both bumpers and a lower edge that runs along the sills and under both bumpers are dark plastic (`trim`), not lines on the paint. Body colour or chrome only where the drawing or the real vehicle says so.
+
 ## 7. Known traps
 
 - The body width in an end view often includes flares and mirrors: take it from the top view.
