@@ -358,7 +358,7 @@ class Vehicle:
             if q.get("lod") == "max" and outl > .1 or q.get("lod") == "ultra" and (low or outl < .1) or q.get("lod") == "highonly" and (not low or outl > .5): continue
             if "wing" in q:
                 M, fld = s.wing(q["wing"]); M = s.cut_to(M, q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), solid=1, fld=fld, nt=q.get("nt", dict(max=2600, ultra=900, high=430, medium=200))); continue
-            M = s.solid(q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), crease=True, solid=1, whole=q.get("whole", 0), mid=q.get("mid", 1), at_v=q.get("at_v", 0), **({"nt": q["nt"]} if q.get("nt") else {}), **({"light": 1} if q["n"].startswith("light_") else {}), **({"kind": "plate", "end": q["end"]} if q["n"].startswith("plate") else {}))
+            M = s.solid(q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), crease=True, solid=1, whole=q.get("whole", 0), mid=q.get("mid", 1), at_v=q.get("at_v", 0), **({"nt": q["nt"]} if q.get("nt") else {}), **({"one": q["one"]} if q.get("one") else {}), **({"light": 1} if q["n"].startswith("light_") else {}), **({"kind": "plate", "end": q["end"]} if q["n"].startswith("plate") else {}))
         mi = sp.get("mirror")
         if mi:
             for n, M, mat, k in mirror(mi, s.half):
@@ -569,7 +569,7 @@ class Vehicle:
                 u, iv = np.unique(TT, return_inverse=True); mk(n.rstrip("_"), VV[u], iv.reshape(-1, 3), NN, m + m, par if par in solo or par is None else None, d)
             else:
                 q = lambda x: par if par is None or par in solo else par + x
-                mk(n + "L", V, T[:, ::-1], n1[:, ::-1], m, q("L"), d); mk(n + "R", V * [1, -1, 1], T, n1 * [1, -1, 1], m, q("R"), d)
+                d.get("one") == "R" or mk(n + "L", V, T[:, ::-1], n1[:, ::-1], m, q("L"), d); d.get("one") == "L" or mk(n + "R", V * [1, -1, 1], T, n1 * [1, -1, 1], m, q("R"), d)
         if s.t.get("twin"):
             for p in out: p.name = {"hatchL": "hatch_L", "hatchR": "hatch_R"}.get(p.name, p.name); p.parent = {"hatchL": "hatch_L", "hatchR": "hatch_R"}.get(p.parent, p.parent)
             if s.t.get("twv"): s.shift_twin(out, *s.t["twv"])
