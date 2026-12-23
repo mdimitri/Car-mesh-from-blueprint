@@ -155,7 +155,7 @@ def build_spec(t: dict, g) -> dict:
         if not cab and not t.get("soft"):                             # the centre of the roof ends where the drawn line is still as high as its edge
             while Cz[2] is None and T(C[2]) < E[2][1] and C[2] < E[2][0] - 1: C[2] += 1
             while Cz[3] is None and T(C[3]) < E[3][1] + .5 and C[3] > E[3][0] + 1: C[3] -= 1
-    if t.get("Hs") and not cab:                                       # the edge of the hood runs over the top of the lamp drawn in the side view
+    if t.get("Hs") and not cab and not t.get("eh"):                                       # the edge of the hood runs over the top of the lamp drawn in the side view
         for _ in range(2):
             q = [(x, z + 2.4 - np.interp(x, [E[0][0], E[1][0]], [E[0][1], E[1][1]]), (x - E[0][0]) / (E[1][0] - E[0][0])) for x, z in t["Hs"] if E[0][0] - 4 < x < E[1][0]]; q = [k for k in q if k[1] > 0]
             if not q: break
@@ -310,6 +310,7 @@ def build_spec(t: dict, g) -> dict:
         if q.get("shape") == "round" and q["end"] == "front":
             c = q["center"]; lim = [half(d["e"][0], d["e"][1]) for d in o[:len(o) // 2] if abs(c[1] - d["e"][1]) < q["r"] + 3]
             if lim and not t.get("noT"): c[0] = max(min(c[0], min(lim) - q["r"] - 1), c[0] - 14)
+    for q in t.get("H2", []): lamps.append(dict(end="front", mat=lens["H"][1], tag=lens["H"][2], shape="poly", points=[[v, -z] for v, z in q], y=[-max(z for _, z in q), -min(z for _, z in q)], v=[0, 0]))      # a second head lamp beside the main one
     names_ = [d.get("n") for d in o]; line = [d["e"] for d in o]
     i_h, i_t = names_.index("hood_front"), names_.index("tail_top" if sedan or t.get("bed") else "roof_rear")
     for key, tgt, ends in (("Hs", "light_head", line[:i_h + 1]), ("Ts", "light_turn_F", line[:i_h + 1]), ("Fs", "light_fog", line[:i_h + 1]), ("Rs", "light_tail", line[i_t:])):

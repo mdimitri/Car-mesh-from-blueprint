@@ -16,6 +16,8 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `Hp`, `Rp` | outline of the head and tail lamp as drawn in the front and rear view, `[[v, z], ...]` |
 | `Hs`, `Rs`, `Ts`, `Fs` | outline of the head, tail, turn and fog lamp as drawn in the **side view**, `[[x, z], ...]`; the lamp then runs round the corner exactly as drawn |
 | `Tp`, `Fp` | outline of the turn lamp, and list of outlines of the fog lamps, in the front view |
+| `eh` | 1 = the side edge `E` is exact; it is not lifted over a lamp that reaches up to the hood edge in the side view |
+| `H2` | outlines of further head lamps beside the main one, front view, `[[[v, z], ...], ..]` |
 | `HL` | shut line of the hood in the front view: `[z of the front edge, [[v, z], ...]]`, from the lamp up to the windscreen |
 | `TL` | lower corner of the tailgate: `[v under the lamp, v at the lower edge, z under the lamp]` |
 | `Hr`, `Rr` | round lamps drawn inside it, `[v, z, radius]`, with `"t"` for a turn signal; without them the reflectors take the shape of the glass |
