@@ -286,7 +286,7 @@ class Vehicle:
         strip = [Polygon([(r["front"][0][0], -r["front"][0][1]), (r["rear"][0][0], -r["rear"][0][1]), (r["rear"][1][0], -r["rear"][1][1]), (r["front"][1][0], -r["front"][1][1])]).buffer(0) for r in sp.get("rub_strips", [])]
         for i, q in enumerate(t.get("lines", [])):                      # bright lines and rings lying on nose, tail, side or roof: a path and its width
             v = q.get("v", "front"); p = [tuple(k) for k in q["l"]]; p = LineString(p) if low or len(p) < 3 else round_line(p)
-            if q.get("lod") == ("hi" if low else "lo") or q.get("lod") == "high" and outl > .5 or q.get("lod") == "low" and outl <= .5: continue
+            if q.get("lod") == ("hi" if low else "lo") or q.get("lod") == "high" and outl > .5 or q.get("lod") == "low" and outl <= .5 or q.get("lod") == "max" and outl > .1: continue
             if low and q["w"] < 1.5 or outl > .5 and p.coords[0] == p.coords[-1] and Polygon(p).area < 450: continue      # no rings round the lamps at the lowest level
             C = s.pr(p.buffer(q["w"] / 2, cap_style="flat" if p.coords[0] != p.coords[-1] else "round", quad_segs=2 if low else 4), v if v in ("side", "top") else "front", *{"front": zone["front"], "rear": zone["rear"], "side": (.3 * W, 250), "top": (q.get("z0", .6 * H), H + 40)}[v]); o = q.get("o", .7)
             s.add(f"line_{i}_", C ^ s.shell(-max(o, 1. if low else 0), .25), q.get("m", "chrome"), parent=q.get("on", "body"), long=not low and p.coords[0] == p.coords[-1] and Polygon(p).area > 120)
