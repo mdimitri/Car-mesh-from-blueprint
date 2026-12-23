@@ -35,7 +35,9 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `BF[3]`, `BR[3]` | fourth value of a bumper: centimetres it stands further out than drawn; the plate follows. A fifth value moves its sides outward |
 | `rs2` | a second strip or dark sill, written like `rs` |
 | `mz` | height at which the mirror arm meets the body |
+| `wt`, `raw` | the half widths `w` count up to this height (otherwise only to 5 cm below the roof edge), for roofs with slanted edges; 1 = widths by height keep hard bends |
 | `noT` | 1 = keep the traced numbers exactly, without the small automatic corrections to roof, hood, windows and bumpers |
+| `tu`: `lod` | `hi` = MAX and ULTRA, `high` = down to HIGH, `low` = MEDIUM only (a plain copy with few sides) |
 | `tu`, `bx`, `ex`, `FL`, `RL` | extra tubes, boxes, profiles, raised lines on nose and tail |
 | `f`, `s`, `ar`, `k`, `ri`, `tw`, `col` | floor, sill, wheel arches, spokes, rim, tyre width, paint |
 | `bd` | side-view bands standing on the body, `{p: outline, o: thickness, m: material}`: dark wheel-arch flares and sills |

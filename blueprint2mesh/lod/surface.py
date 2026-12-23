@@ -63,7 +63,7 @@ class Surface:
         h = 1.; s.g0 = (-24., -6.); nx, nz = int(L + 60), int(H + 34)
         s.dc = Grid2(sdf(s.Pc, *s.g0, h, nx, nz), s.g0, h); s.de = Grid2(sdf(s.Pe, *s.g0, h, nx, nz, 1.), s.g0, h)
         # ---- widths
-        zw, w = m["zw"].astype(float), m["w"].astype(float); w = np.minimum(w, W); belt = s.belt = t["E"][1][1]; ztop = min(q[1] for q in t["E"][2:4]) - 5
+        zw, w = m["zw"].astype(float), m["w"].astype(float); w = np.minimum(w, W); belt = s.belt = t["E"][1][1]; ztop = t.get("wt") or min(q[1] for q in t["E"][2:4]) - 5
         k = zw <= max(ztop, belt + 12); z_, w_ = zw[k], w[k]; j = z_ > z_[-1] - 18; sl = np.polyfit(z_[j], w_[j], 1)[0]; zz = np.arange(-6, H + 40, 1.); ww = np.interp(zz, z_, w_); up = zz > z_[-1]; ww[up] = w_[-1] + min(sl, -.12) * (zz[up] - z_[-1]); ww[zz < z_[0]] = w_[0]
         c = fair(np.c_[zz, np.maximum(ww, 8)], 500. if not t.get("raw") else 20., 22., 7); s.wz = c; s.sz = lambda z: W - np.interp(z, c[:, 0], c[:, 1])
         s.plan = s._plan(); xs = np.arange(-24, L + 40, 1.); pl = np.interp(xs, m["xs"], m["plan"]); pl = fair(np.c_[xs, pl], 200., 40., 8); s.pw = lambda x: np.interp(x, pl[:, 0], pl[:, 1])
