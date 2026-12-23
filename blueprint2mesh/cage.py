@@ -96,6 +96,10 @@ def _cell(q):
 
 def _keep_in(poly, room):
     """Trim a region that would touch the outline between stations: a node there would leave the mesh open."""
+    if not poly.is_valid:                                            # a lid or pane whose edge crosses itself
+        poly = poly.buffer(0)
+    if not room.is_valid:
+        room = room.buffer(0)
     if room.contains(poly.buffer(-1e-6)):
         return poly
     q = poly.intersection(room)
