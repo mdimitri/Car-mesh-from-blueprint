@@ -131,7 +131,7 @@ class Surface:
             if q.get('lod') == 'hi' and s.simple: continue
             if 'wing' in q: w_ = np.interp(x, *zip(*q['wing'])); e = max(q.get('e', 2.), 5. if s.simple else 0); prof = prof + (s.de(x, z) - prof) * step(y, w_ - e, w_) * (1 - step(x, q['wing'][-1][0], q['wing'][-1][0] + 4)); continue     # wings lying lower than the hood: outside this line, [[x, half width], ..], the skin follows its edge
             a0, a1, h = q['b']; k = x if q.get('v', 'top') == 'top' else z; h = np.interp(k, [a0, a1], h) if isinstance(h, list) else h; e = max(q.get('e', 2.5), 5. if s.simple else 0); m = step(k, a0, a0 + e) * (1 - step(k, a1 - e, a1)) * (1 - step(y, h - e, h)); m = m * (z > .5 * s.belt) * (x < .5 * s.L) if q.get('v', 'top') == 'top' else m * (x > .7 * s.L); prof = prof + q.get('d', 1.) * m
-        off = sd * s.ws(x, y)
+        off = 0 * sd if s.t.get('ts') else sd * s.ws(x, y)
         if s.t.get('fla') and s.t.get('ap'):                             # flared arches: the skin steps out by the first number round the traced openings, flat up to the second, gone at the third
             a_, b_, c_ = s.t['fla']; off = off - a_ * (1 - step(s.arch_dist(x, z), b_, c_)) * step(z, s.floor + 1, s.floor + 9)
         for i, q in enumerate(s.arches):
@@ -143,5 +143,5 @@ class Surface:
             off = off + q.get('d', .9) * step(k, 0, q.get('w', 1.6)) * (1 - step(k, q.get('w', 1.6) + 1, q.get('h', 16.))) * on
         for x0, x1, p in s.t.get('tp', []):                             # the lower body draws in towards the end of the car: from x0 (nothing) to x1 (all), inset by height
             off = off + np.interp(z, [a for a, _ in p], [b for _, b in p]) * (step(x, x0, x1) if x1 > x0 else 1 - step(x, x1, x0))
-        side = s.p0(x, y) + off
+        side = s.p0(x, y + sd if s.t.get('ts') else y) + off            # ts: the outline from above slides inwards with height, so that upright corners lean in with the sides
         return smax(side, prof, s.kn + (s.kr - s.kn) * step(z, .8 * s.belt, s.belt + 15))

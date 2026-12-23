@@ -230,6 +230,7 @@ class Vehicle:
             rp = round_off(rp.exterior.coords[:-1], 1, 60)
             dx = 1.5 if n == "roof_rear" else 3.; tp = curve(c0, e0, s.half(e0, -at[n]["e"][1]), dx); tp = poly_([*tp, (L + 40, tp[-1][1]), (L + 40, -4), (tp[0][0], -4)])
             if t.get("lx"): tp = poly_([(t["lx"], -4), (t["lx"], W + 40), (L + 40, W + 40), (L + 40, -4)])      # upper edge of the lid straight across the roof
+            if t.get("twin"): rp = big(rp.difference(box(-9, -9, .22, 999)))      # two doors in the tail, parted on the centre line
             zc = -at[n]["e"][1]; ztop = 999 if n == "roof_rear" else 999
             panel(hat["name"], lambda g: (s.pr(rp, "front", c0 - 30, L + 40, g) ^ s.pr(tp, "top", 0, ztop, g)) - allcut)
         dp = {d["name"]: poly_([(x, -y) for x, y in d["outline"]]) for d in sp.get("doors", [])}
@@ -263,7 +264,7 @@ class Vehicle:
             if t.get("wc"): w2 = s.WS; cw = poly_([(-90, -9), *[(x, y) for x, y in ([t["wc"][0][0], -9], *t["wc"])], (t["wc"][-1][0], W + 60), (-90, W + 60)]); s.WS = lambda g: w2(g) - s.pr(cw, "top", 0, H + 60, -g if g else 0)      # lower edge as drawn from above
             if t.get("wp"): w1 = s.WS; s.WS = lambda g: w1(g) - box3(-99, 999, -9, t["wp"] - g, 0, 999)      # a post in the middle
             pane(None, s.WS, "windscreen", 1.3)
-        if rg: n = hat["name"] if hat else None; zt, zb = -rg["top"], -rg["bottom"]; rl = cen("roof_rear", "glass_base" if "glass_base" in at else "tail_top"); re_ = sorted((-e[1], s.half(e[0], -e[1])) for _, e in rl); rw = lambda z: float(np.interp(z, *zip(*re_))) - (4.5 if low else 3.); rg = dict(rg, half=[min(rg["half"][0], rw(zt)), min(rg["half"][1], rw(zb))]); q = end_pane(zt, zb, rg["half"][0], rg["half"][1], at["roof_rear"]["c"][0] - 25, L + 30, rad=t.get("wr", (3.2, 3.2))[1]); wb = t.get("wb"); q0 = q; cb = poly_([(L + 90, -9), *[(x, y) for x, y in ([wb[0][0], -9], *wb)], (wb[-1][0], W + 60), (L + 90, W + 60)]) if wb else None; q = (lambda g: q0(g) - s.pr(cb, "top", 0, H + 60, -g if g else 0)) if wb else q; pane(n if n == "hatch" and n in pan and (pan[n] ^ q(0) ^ s.shell(0, 1)).volume() > .5 * (q(0) ^ s.shell(0, 1)).volume() else None, q, "rear", t.get("rsl", 1.1))
+        if rg: n = hat["name"] if hat else None; zt, zb = -rg["top"], -rg["bottom"]; rl = cen("roof_rear", "glass_base" if "glass_base" in at else "tail_top"); re_ = sorted((-e[1], s.half(e[0], -e[1])) for _, e in rl); rw = lambda z: float(np.interp(z, *zip(*re_))) - (4.5 if low else 3.); rg = rg if t.get("twin") else dict(rg, half=[min(rg["half"][0], rw(zt)), min(rg["half"][1], rw(zb))]); q = end_pane(zt, zb, rg["half"][0], rg["half"][1], at["roof_rear"]["c"][0] - 25, L + 30, rad=t.get("wr", (3.2, 3.2))[1]); wb = t.get("wb"); q0 = q; cb = poly_([(L + 90, -9), *[(x, y) for x, y in ([wb[0][0], -9], *wb)], (wb[-1][0], W + 60), (L + 90, W + 60)]) if wb else None; q = (lambda g: q0(g) - s.pr(cb, "top", 0, H + 60, -g if g else 0)) if wb else q; q1 = q; q = (lambda g: q1(g) - box3(-99, 9999, -9, t["twin"] - g, 0, 999)) if t.get("twin") else q; pane(n if n == "hatch" and n in pan and (pan[n] ^ q(0) ^ s.shell(0, 1)).volume() > .5 * (q(0) ^ s.shell(0, 1)).volume() else None, q, "rear", t.get("rsl", 1.1))
         for i, q in enumerate(sp.get("side_glass", [])):
             p = poly_([(x, -y) for x, y in q["outline"]]); p = big(p.buffer(-1.6).buffer(1.6, quad_segs=4)) if p.area > 150 else p; host = next((n for n, d in dp.items() if n in pan and d.intersection(p).area > .6 * p.area), None); nm = {0: "F", 1: "R", 2: "Q"}.get(i, f"Q{i}")
             if host: p = big(p.intersection(dp[host].buffer(-1.6)))
@@ -563,6 +564,8 @@ class Vehicle:
             else:
                 q = lambda x: par if par is None or par in solo else par + x
                 mk(n + "L", V, T[:, ::-1], n1[:, ::-1], m, q("L"), d); mk(n + "R", V * [1, -1, 1], T, n1 * [1, -1, 1], m, q("R"), d)
+        if s.t.get("twin"):
+            for p in out: p.name = {"hatchL": "hatch_L", "hatchR": "hatch_R"}.get(p.name, p.name); p.parent = {"hatchL": "hatch_L", "hatchR": "hatch_R"}.get(p.parent, p.parent)
         names = {p.name for p in out}
         for p in out:
             V = p.V; sg = 1 if V[:, 1].mean() > 0 else -1; p.parent = p.parent if p.parent in names else "body" if p.name != "body" and p.parent else None
@@ -570,6 +573,7 @@ class Vehicle:
             if p.name == "hood": p.pivot = (V[:, 0].min(), 0, V[V[:, 0] < V[:, 0].min() + 30][:, 2].max()); p.extras = dict(kind="hood", hinge_axis=[1, 0, 0], open_angle=-50)
             if p.name in ("hatch", "trunk"): p.pivot = (V[V[:, 2] > V[:, 2].max() - 15][:, 0].max(), 0, V[:, 2].max()); p.extras = dict(kind=p.name, hinge_axis=[1, 0, 0], open_angle=75 if p.name == "hatch" else 70)
             if p.name == "hatch" and s.t.get("sh"): k = V[:, 1] * s.t["sh"] > np.abs(V[:, 1]).max() - 30; p.pivot = (V[k][:, 0].min(), s.t["sh"] * np.abs(V[:, 1]).max(), V[:, 2].mean()); p.extras = dict(kind="door", hinge_axis=[0, 1, 0], open_angle=-95 * s.t["sh"])      # a back door hinged at the side
+            if p.name in ("hatch_L", "hatch_R"): k = np.abs(V[:, 1]) > np.abs(V[:, 1]).max() - 30; p.pivot = (V[k][:, 0].min(), sg * np.abs(V[:, 1]).max(), V[:, 2].mean()); p.extras = dict(kind="door", hinge_axis=[0, 1, 0], open_angle=-95 * sg)
             if p.name == "tailgate": p.pivot = (V[:, 0].min(), 0, V[:, 2].min()); p.extras = dict(kind="tailgate", hinge_axis=[1, 0, 0], open_angle=-90)
             if p.name == "body": p.pivot = (0, 0, 0)
             if p.name.startswith("mirror_"): p.pivot = (V[:, 0].mean(), sg * np.abs(V[:, 1]).min(), V[:, 2].mean()); p.extras = dict(kind="mirror", hinge_axis=[0, 1, 0])

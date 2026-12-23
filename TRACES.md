@@ -69,6 +69,8 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `so` with `wing` | mudguard standing free of the body: `side` outline, `plan` `[[x, v], ..]`, `wide` `[[z, v], ..]`, `inner` `[[x, v], ..]`, `k` roundness of the outer edge, `rise` `[v0, v1, cm]` climbing towards the body; `nt` triangles of one half per level |
 | `so`: `at_v`, `low` | a piece drawn round its own centre and set this far to the car's left (minus: right), such as a spare wheel; corners of a `rev` piece at HIGH and MEDIUM |
 | `dv` with `wing`, `sh` | wings lying lower than the hood, outside the line `[[x, v], ..]`; back door hinged at the side (1 = the car's left, -1 = right) |
+| `twin` | half gap in cm. Two tail doors (`hatch_L`, `hatch_R`), parted on the centre line, each hinged at its outer side. The rear glass is kept clear of the centre by this much. |
+| `ts` | 1 = the outline from above slides inwards with height. Use it for vans and other upright bodies whose sides lean in, otherwise the rear corners bulge at the top. `lame`: how strongly the long roof edge is evened out (1500 by default, 60 keeps the traced points). |
 | `kx` | an end view drawn wider or narrower than it is high: `{front: factor}` brings it to the true width |
 | `gr` with `{t:[x0,x1,v0,v1]}`, `bd` with `whole`, `tu` with `e` | roof window drawn from above; gutter in one piece over the doors; tube with rounded ends |
 
