@@ -70,6 +70,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `so`: `at_v`, `low` | a piece drawn round its own centre and set this far to the car's left (minus: right), such as a spare wheel; corners of a `rev` piece at HIGH and MEDIUM |
 | `dv` with `wing`, `sh` | wings lying lower than the hood, outside the line `[[x, v], ..]`; back door hinged at the side (1 = the car's left, -1 = right) |
 | `twin` | half gap in cm. Two tail doors (`hatch_L`, `hatch_R`), parted on the centre line, each hinged at its outer side. The rear glass is kept clear of the centre by this much. |
+| `twv` | `[to, edge]`: tail doors of unequal width (with `twin`). The parting line moves to `to` cm, plus is the car's left; from `edge` cm outwards nothing moves. |
 | `ts` | 1 = the outline from above slides inwards with height. Use it for vans and other upright bodies whose sides lean in, otherwise the rear corners bulge at the top. `lame`: how strongly the long roof edge is evened out (1500 by default, 60 keeps the traced points). |
 | `kx` | an end view drawn wider or narrower than it is high: `{front: factor}` brings it to the true width |
 | `gr` with `{t:[x0,x1,v0,v1]}`, `bd` with `whole`, `tu` with `e` | roof window drawn from above; gutter in one piece over the doors; tube with rounded ends |

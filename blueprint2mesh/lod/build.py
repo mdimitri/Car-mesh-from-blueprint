@@ -325,7 +325,7 @@ class Vehicle:
                 bp[e] = (b, sorted(-k for k in b["y"]))
         for e, sg in (("front", -1), ("rear", 1)):
             q = sp.get(e + "_plate")
-            if not q: continue
+            if not q or any(o["n"] == "plate_" + e for o in t.get("so") or []): continue      # a plate given as a piece of its own takes its place
             za, zb_ = sorted(-y for y in q["y"]); hv = q["v"]; X = np.arange(-15, 90, .25) if e == "front" else np.arange(L + 15, L - 90, -.25)
             def edge(z):
                 r = []
@@ -500,7 +500,7 @@ class Vehicle:
             q = max((lv["total"] - fixed) * .62 / max(used, 1), .3); R = {d["n"]: s.piece(d, max(6, len(R[d["n"]][1]) * q), lv) for d in small}; room = (lv["total"] - fixed - 2 * sum(len(r[1]) for r in R.values())) / 2
         room = max(room, .22 * lv["total"] / 2); w = {}
         G = dict(body=.53, hood=.06, hatch=.11, trunk=.08, door_F=.16, door_R=.14) if s.low else dict(body=.62, hood=.05, hatch=.09, trunk=.06, door_F=.13, door_R=.12)
-        for d in skin: s.piece_full(d, lv); w[d["n"]] = G.get(d["n"].replace("upper_", ""), .1) * (.6 if any(q["n"] == "upper_" + d["n"] for q in skin) else (.8 if s.low else .5) if d.get("tone") else 1.)
+        for d in skin: s.piece_full(d, lv); w[d["n"]] = G.get(d["n"].replace("upper_", ""), .1) * (.6 if any(q["n"] == "upper_" + d["n"] for q in skin) else ((1.4 if s.low else 2.) if d["tone"] == "bumper" else .8 if s.low else .5) if d.get("tone") else 1.)
         tot = sum(w.values()); share = {n: room * v / tot for n, v in w.items()}
         for d in skin: q = d.get("q", {}).get(name, .8); R[d["n"]] = s.piece(d, share[d["n"]] / q, lv)
         ask = {"body": share["body"] / .8}
@@ -566,6 +566,7 @@ class Vehicle:
                 mk(n + "L", V, T[:, ::-1], n1[:, ::-1], m, q("L"), d); mk(n + "R", V * [1, -1, 1], T, n1 * [1, -1, 1], m, q("R"), d)
         if s.t.get("twin"):
             for p in out: p.name = {"hatchL": "hatch_L", "hatchR": "hatch_R"}.get(p.name, p.name); p.parent = {"hatchL": "hatch_L", "hatchR": "hatch_R"}.get(p.parent, p.parent)
+            if s.t.get("twv"): s.shift_twin(out, *s.t["twv"])
         names = {p.name for p in out}
         for p in out:
             V = p.V; sg = 1 if V[:, 1].mean() > 0 else -1; p.parent = p.parent if p.parent in names else "body" if p.name != "body" and p.parent else None
@@ -578,6 +579,14 @@ class Vehicle:
             if p.name == "body": p.pivot = (0, 0, 0)
             if p.name.startswith("mirror_"): p.pivot = (V[:, 0].mean(), sg * np.abs(V[:, 1]).min(), V[:, 2].mean()); p.extras = dict(kind="mirror", hinge_axis=[0, 1, 0])
         return out
+    def shift_twin(s, out, to, edge):
+        """two tail doors of unequal width: the parting line moves from the centre to `to` cm (plus: the car's left); from `edge` cm outwards nothing moves"""
+        to, edge = to * 10, edge * 10; own = [p for p in out if p.name.startswith(("hatch_", "glass_rear", "frame_rear")) or (p.parent or "").startswith("hatch_") and p.name.startswith(("line_", "frame", "glass", "seal"))]
+        R = np.vstack([p.V for p in own if p.name.startswith("hatch_")]); R = R[R[:, 0] < R[:, 0].min() + 150]; y, z = np.abs(R[:, 1]) / 1000, R[:, 2] / 1000; hull = lambda y, z: np.stack([np.ones_like(y), y ** 2, y ** 4, y ** 6], -1)
+        c = np.linalg.lstsq(np.hstack([hull(y, z), z[:, None], z[:, None] ** 2, z[:, None] ** 3]), R[:, 0], rcond=None)[0][:4]      # how the tail curves across
+        for p in own:
+            left = p.name.endswith("L") or (not p.name.endswith("R") and p.V[:, 1].mean() > 0); y = p.V[:, 1].copy(); w = np.where(np.abs(y) < edge, to + y * ((edge - to) if left else (edge + to)) / edge, y)
+            p.V[:, 0] += (hull(np.abs(w) / 1000, 0) - hull(np.abs(y) / 1000, 0)) @ c; p.V[:, 1] = w; p.pivot = tuple(p.V.mean(0))
     def wheels(s, lv, name, k):
         w = s.spec["wheel"]; out = []; todo = [(a["end"], a["axle"][0], w["track_v"][0 if a["end"] == "F" else 1], w["radius"], w["rim"], w["width"], w.get("spokes", 0), a["end"] == "F", 0) for a in s.spec["arches"]] + [(a["n"], a["x"], a["v"], a["r"], a["rim"], a["w"], a.get("k", 0), a.get("steer"), a.get("dual")) for a in s.spec.get("axles", [])]; made = {}
         for n, x, v, r, rim, wd, sp, st, dual in todo:
