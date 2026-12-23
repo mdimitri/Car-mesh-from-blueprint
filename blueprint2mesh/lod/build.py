@@ -354,7 +354,7 @@ class Vehicle:
             if q.get("lod") == ("hi" if low else "lo") or q.get("lod") == "high" and outl > .5 or q.get("lod") == "low" and outl <= .5: continue      # `high`: down to HIGH only, `low`: MEDIUM only
             if "wing" in q:
                 M, fld = s.wing(q["wing"]); M = s.cut_to(M, q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), solid=1, fld=fld, nt=q.get("nt", dict(max=2600, ultra=900, high=430, medium=200))); continue
-            M = s.solid(q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), crease=True, solid=1, mid=q.get("mid", 1), **({"light": 1} if q["n"].startswith("light_") else {}), **({"kind": "plate", "end": q["end"]} if q["n"].startswith("plate") else {}))
+            M = s.solid(q); s.add(q["n"] + "_", M, q.get("m", "paint"), parent=q.get("p", "body"), crease=True, solid=1, mid=q.get("mid", 1), at_v=q.get("at_v", 0), **({"light": 1} if q["n"].startswith("light_") else {}), **({"kind": "plate", "end": q["end"]} if q["n"].startswith("plate") else {}))
         mi = sp.get("mirror")
         if mi:
             for n, M, mat, k in mirror(mi, s.half):
@@ -365,7 +365,7 @@ class Vehicle:
         """a block from its drawn outlines: where the prisms of its views meet; `hull` wraps several blocks, `add` and `no` join and take away more, `rev` turns an outline of [radius, length] round an axis"""
         M = None; b = q.get("box")
         if "hull" in q: M = M3.batch_hull([s.solid(k) for k in q["hull"]])
-        if "rev" in q: r = [(max(a, 0), b_) for a, b_ in q["rev"]]; n = q.get("seg", 40) if not s.low else 12 if s.outl < .5 else 8; M = m3.CrossSection([np.array(orient(Polygon(r)).exterior.coords)[:-1]]).revolve(n).rotate((0, 0, 180 / n)); M = (M.rotate((0, 90, 0)) if q.get("ax", "x") == "x" else M.rotate((-90, 0, 0)) if q["ax"] == "y" else M).translate(q["at"])
+        if "rev" in q: r = [(max(a, 0), b_) for a, b_ in q["rev"]]; n = q.get("seg", 40) if not s.low else q.get("low", (12, 8))[0 if s.outl < .5 else 1]; M = m3.CrossSection([np.array(orient(Polygon(r)).exterior.coords)[:-1]]).revolve(n).rotate((0, 0, 180 / n)); M = (M.rotate((0, 90, 0)) if q.get("ax", "x") == "x" else M.rotate((-90, 0, 0)) if q["ax"] == "y" else M).translate(q["at"])
         for v, far in (("side", (-9, 300)), ("front", (-90, 990)), ("top", (-90, 400))):
             if v in q: k = s.pr(Polygon(q[v]).buffer(0), v, *(q["y"] if v == "side" and "y" in q else far)); M = k if M is None else M ^ k
         if b: k = box3(*b); M = k if M is None else M ^ k
@@ -550,7 +550,7 @@ class Vehicle:
     def parts(s, R):
         out = []; info = {d["n"]: d for d in s.P}
         def mk(n, V, T, N, m, par, d):
-            V = s.mm(V); p = Part(n, V, T, list(m), tuple(V.mean(0)), par); p.N = N; p.ok = d["ok"]; out.append(p)
+            V = s.mm(V + [0, d.get("at_v", 0), 0]); p = Part(n, V, T, list(m), tuple(V.mean(0)), par); p.N = N; p.ok = d["ok"]; out.append(p)
             if d.get("light"): p.extras = light_info(n, V, None)
             if d.get("kind") == "plate": p.extras = dict(kind="plate", end=d["end"], width=round(float(np.ptp(V[:, 1])) / 1000, 3), height=round(float(np.ptp(V[:, 2])) / 1000, 3))
         solo = {n for n, r in R.items() if r[4]}
@@ -569,6 +569,7 @@ class Vehicle:
             if p.name.startswith("door_"): k = V[:, 0] > V[:, 0].max() - 60; p.pivot = (V[:, 0].max(), sg * np.abs(V[k, 1]).max(), V[:, 2].min() + 200); p.extras = dict(kind="door", hinge_axis=[0, 1, 0], open_angle=-65 if sg > 0 else 65)
             if p.name == "hood": p.pivot = (V[:, 0].min(), 0, V[V[:, 0] < V[:, 0].min() + 30][:, 2].max()); p.extras = dict(kind="hood", hinge_axis=[1, 0, 0], open_angle=-50)
             if p.name in ("hatch", "trunk"): p.pivot = (V[V[:, 2] > V[:, 2].max() - 15][:, 0].max(), 0, V[:, 2].max()); p.extras = dict(kind=p.name, hinge_axis=[1, 0, 0], open_angle=75 if p.name == "hatch" else 70)
+            if p.name == "hatch" and s.t.get("sh"): k = V[:, 1] * s.t["sh"] > np.abs(V[:, 1]).max() - 30; p.pivot = (V[k][:, 0].min(), s.t["sh"] * np.abs(V[:, 1]).max(), V[:, 2].mean()); p.extras = dict(kind="door", hinge_axis=[0, 1, 0], open_angle=-95 * s.t["sh"])      # a back door hinged at the side
             if p.name == "tailgate": p.pivot = (V[:, 0].min(), 0, V[:, 2].min()); p.extras = dict(kind="tailgate", hinge_axis=[1, 0, 0], open_angle=-90)
             if p.name == "body": p.pivot = (0, 0, 0)
             if p.name.startswith("mirror_"): p.pivot = (V[:, 0].mean(), sg * np.abs(V[:, 1]).min(), V[:, 2].mean()); p.extras = dict(kind="mirror", hinge_axis=[0, 1, 0])

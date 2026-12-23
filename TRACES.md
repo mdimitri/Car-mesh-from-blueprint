@@ -67,6 +67,8 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `wh_b` | hub standing out of the wheel: `hub` outline `[[radius, distance from the middle of the tyre], ..]`, `nuts` `[count, circle, radius, from, to]` |
 | `so` | flat-sided pieces standing on their own (load bed, mudguards, square bumper, lamps in them): name `n`, material `m`, and the outlines they fill, `side` (with `y` range), `front`, `top`, `box` `[x0, x1, v0, v1, z0, z1]`; `rev` turns an outline round axis `ax` at `at`; `hull` wraps blocks, `add` and `no` join and cut blocks, `skin` ends the piece this far outside the body; `lod` `hi` (MAX, ULTRA), `high` (down to HIGH), `lo` (HIGH and MEDIUM), `low` (MEDIUM only) |
 | `so` with `wing` | mudguard standing free of the body: `side` outline, `plan` `[[x, v], ..]`, `wide` `[[z, v], ..]`, `inner` `[[x, v], ..]`, `k` roundness of the outer edge, `rise` `[v0, v1, cm]` climbing towards the body; `nt` triangles of one half per level |
+| `so`: `at_v`, `low` | a piece drawn round its own centre and set this far to the car's left (minus: right), such as a spare wheel; corners of a `rev` piece at HIGH and MEDIUM |
+| `dv` with `wing`, `sh` | wings lying lower than the hood, outside the line `[[x, v], ..]`; back door hinged at the side (1 = the car's left, -1 = right) |
 | `kx` | an end view drawn wider or narrower than it is high: `{front: factor}` brings it to the true width |
 | `gr` with `{t:[x0,x1,v0,v1]}`, `bd` with `whole`, `tu` with `e` | roof window drawn from above; gutter in one piece over the doors; tube with rounded ends |
 
