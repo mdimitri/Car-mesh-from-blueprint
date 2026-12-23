@@ -231,7 +231,7 @@ class Vehicle:
             if t.get("lb"): w_, z0_, z1_ = t["lb"]; rp = box(-4, z0_, w_, z1_)      # a square door in the tail, as drawn
             rp = round_off(rp.exterior.coords[:-1], 1, 60)
             dx = 1.5 if n == "roof_rear" else 3.; tp = curve(c0, e0, s.half(e0, -at[n]["e"][1]), dx); tp = poly_([*tp, (L + 40, tp[-1][1]), (L + 40, -4), (tp[0][0], -4)])
-            if t.get("lx"): tp = poly_([(t["lx"], -4), (t["lx"], W + 40), (L + 40, W + 40), (L + 40, -4)])      # upper edge of the lid straight across the roof
+            if t.get("lx"): q = t["lx"] if isinstance(t["lx"], list) else [[t["lx"], 0]]; tp = poly_([(q[0][0], -4), *q, (q[-1][0], W + 40), (L + 40, W + 40), (L + 40, -4)])      # upper edge of the lid: straight across at one x, or a curve [[x, half width], ...] from the centre outwards
             if t.get("twin"): rp = big(rp.difference(box(-9, -9, .22, 999)))      # two doors in the tail, parted on the centre line
             zc = -at[n]["e"][1]; ztop = 999 if n == "roof_rear" else 999
             panel(hat["name"], lambda g: (s.pr(rp, "front", c0 - 30, L + 40, g) ^ s.pr(tp, "top", 0, ztop, g)) - allcut)

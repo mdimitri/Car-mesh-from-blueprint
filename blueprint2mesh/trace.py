@@ -375,7 +375,7 @@ def build_spec(t: dict, g) -> dict:
         spec["hatch"] = dict(name="hatch" if s0 == "roof_rear" else "trunk", to="tail_bottom", inset=t.get("li", 6), narrow_from=t.get("nf", "tail_ridge"), narrow=nar, **{"from": s0})
     if t.get("bed"): spec["bed"] = dict(wall=t["bed"][0], depth=t["bed"][1] * 10, **(dict(end=t["bed"][2]) if len(t["bed"]) > 2 else {}))
     if t.get("TL") and "hatch" in spec: spec["hatch"]["side"] = [t["TL"][0], t["TL"][1], -t["TL"][2]]
-    if t.get("lx") and "hatch" in spec: spec["hatch"]["x0"] = t["lx"]
+    if t.get("lx") and "hatch" in spec: spec["hatch"]["x0"] = t["lx"][0][0] if isinstance(t["lx"], list) else t["lx"]
     if t.get("soft"): spec["soft"] = [E[2][0] + 1, E[4 if sedan else -1][0] + 6, -(t["soft"] if t["soft"] > 1 else belt + 4)]
     G = t.get("G"); spec["lamps"] = lamps
     if G:
