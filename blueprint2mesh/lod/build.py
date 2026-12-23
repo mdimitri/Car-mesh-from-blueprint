@@ -366,10 +366,10 @@ class Vehicle:
                 s.add(n, M, mat, **k)
         return s
     def solid(s, q):
-        """a block from its drawn outlines: where the prisms of its views meet; `hull` wraps several blocks, `add` and `no` join and take away more, `rev` turns an outline of [radius, length] round an axis"""
+        """a block from its drawn outlines: where the prisms of its views meet; `hull` wraps several blocks, `add` and `no` join and take away more, `rev` turns an outline of [radius, length] round an axis, `tilt` raises its far end by degrees, `sv` makes it wider or narrower"""
         M = None; b = q.get("box")
         if "hull" in q: M = M3.batch_hull([s.solid(k) for k in q["hull"]])
-        if "rev" in q: r = [(max(a, 0), b_) for a, b_ in q["rev"]]; n = q.get("seg", 40) if not s.low else q.get("low", (12, 8))[0 if s.outl < .5 else 1]; M = m3.CrossSection([np.array(orient(Polygon(r)).exterior.coords)[:-1]]).revolve(n).rotate((0, 0, 180 / n)); M = (M.rotate((0, 90, 0)) if q.get("ax", "x") == "x" else M.rotate((-90, 0, 0)) if q["ax"] == "y" else M).translate(q["at"])
+        if "rev" in q: r = [(max(a, 0), b_) for a, b_ in q["rev"]]; n = q.get("seg", 40) if not s.low else q.get("low", (12, 8))[0 if s.outl < .5 else 1]; M = m3.CrossSection([np.array(orient(Polygon(r)).exterior.coords)[:-1]]).revolve(n).rotate((0, 0, 180 / n)); M = (M.rotate((0, 90, 0)) if q.get("ax", "x") == "x" else M.rotate((-90, 0, 0)) if q["ax"] == "y" else M).rotate((0, -q.get("tilt", 0), 0)).scale((1, q.get("sv", 1), 1)).translate(q["at"])
         for v, far in (("side", (-9, 300)), ("front", (-90, 990)), ("top", (-90, 400))):
             if v in q: k = s.pr(Polygon(q[v]).buffer(0), v, *(q["y"] if v == "side" and "y" in q else far)); M = k if M is None else M ^ k
         if b: k = box3(*b); M = k if M is None else M ^ k
@@ -595,8 +595,13 @@ class Vehicle:
         for n, x, v, r, rim, wd, sp, st, dual in todo:
             key = (r, rim, wd, sp, dual)
             if key not in made:
-                tot = None if name == "max" and k > .9 else int(lv["wheel"] * k) if lv["wheel"] else 0; made[key] = wheel(r, rim, wd, min(sp or 0, 14), lv["seg"], tot, s.t.get("wh_w"), s.t.get("wh_s"), s.t.get("wh_e") if name in ("max", "ultra") else None, s.t.get("wh_b"))
-                if dual: V, T, N, m = made[key]; made[key] = np.vstack([V, V - [0, wd + 3, 0]]), np.vstack([T, T + len(V)]), np.concatenate([N, N]), m + m
+                tot = None if name == "max" and k > .9 else int(lv["wheel"] * k) if lv["wheel"] else 0; made[key] = wheel(r, rim, wd, min(sp or 0, 14), lv["seg"] if name != "medium" or len(todo) < 4 else 12, tot, s.t.get("wh_w"), s.t.get("wh_s"), s.t.get("wh_e") if name in ("max", "ultra") else None, s.t.get("wh_b"))
+                if dual and s.low:                                        # behind the outer wheel only the tread and the inner wall of the second tyre are seen
+                    V, T, N, m = made[key]; n_ = lv["seg"]; a = np.arange(n_) / n_ * 2 * np.pi; ring = lambda k, y: np.c_[k * r * np.sin(a), np.full(n_, y), k * r * np.cos(a)]; y0, y1 = -wd / 2 - 3 - wd, -wd / 2 - 3; Q = np.vstack([ring(1, y1), ring(1, y0), ring(.45, y0)]); i = np.arange(n_); j = (i + 1) % n_
+                    U = np.vstack([np.c_[i, j, i + n_], np.c_[j, j + n_, i + n_], np.c_[i + n_, j + n_, i + 2 * n_], np.c_[j + n_, j + 2 * n_, i + 2 * n_]]); R_ = np.c_[np.sin(a), 0 * a, np.cos(a)]; M_ = np.vstack([R_, R_, 0 * R_ - [0, 1, 0]]); M2 = M_[U].copy(); M2[2 * n_:] = [0, -1, 0]
+                    if (np.cross(Q[U[0, 1]] - Q[U[0, 0]], Q[U[0, 2]] - Q[U[0, 0]]) * M2[0, 0]).sum() < 0: U = U[:, ::-1]; M2 = M2[:, ::-1]
+                    made[key] = np.vstack([V, Q]), np.vstack([T, U + len(V)]), np.concatenate([N, M2]), list(m) + [m[int(np.argmax(np.hypot(V[T][:, :, 0], V[T][:, :, 2]).max(1)))]] * len(U)
+                elif dual: V, T, N, m = made[key]; made[key] = np.vstack([V, V - [0, wd + 3, 0]]), np.vstack([T, T + len(V)]), np.concatenate([N, N]), m + m
             V, T, N, m = made[key]
             for sg, sd in ((1, "L"), (-1, "R")):
                 hub = np.array([(s.x0 - x) * 10, sg * v * 10, r * 10]); VV = V * [-10, 10 * sg, 10] + hub; NN = N * [-1, sg, 1]; TT = T[:, ::-1] if sg > 0 else T; NN = NN[:, ::-1] if sg > 0 else NN
