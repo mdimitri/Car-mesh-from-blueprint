@@ -465,6 +465,8 @@ class Vehicle:
                 if len(T) <= 1.25 * n: break
         if cen: V, T = K.unchord(V, T)
         fl = d.get("fld"); N = K.normals(V, T, fl or f, cos=2 if d["crease"] else .7 if fl else .5 if not s.max else .8, near=lv["near"]); m = s.paint(V, T, d["mat"] == "body") if sk else [d["mat"]] * len(T); m = [d["tone"] if q == "paint" else q for q in m] if d.get("tone") else m; r = K.rim_of(T); d["ok"] = r is not None and (not len(r) or bool((V[np.unique(r), 1] == 0).all())) and K.volume(V, T) > 0
+        if s.low and d["n"].startswith(("glass_F", "glass_R", "glass_Q")):           # the narrow rim of a flat pane shades like the pane, else it mirrors the sky as a white stripe
+            G = K.grad(f, V)[T]; e = np.abs((K.unit(K.facen(V, T))[:, None] * G).sum(2)).max(1) < .5; N[e] = G[e]
         return (V, *s.visible(d, V, T, N, m, sk), cen)
     def visible(s, d, V, T, N, m, sk):
         """only what can be seen from outside: no black inside, no backs of plates; the back faces are drawn black instead"""
