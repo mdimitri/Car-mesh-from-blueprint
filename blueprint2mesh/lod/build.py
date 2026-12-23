@@ -541,6 +541,9 @@ class Vehicle:
             while x0 < x - .7 * a["a"] and any(q.contains(Point(x0, z0)) for q in cut): x0 += 1
             while x1 > x + .7 * a["a"] and any(q.contains(Point(x1, z0)) for q in cut): x1 -= 1
             V += [(x0, 0, z0), (x1, 0, z0), (x1, 0, z1), (x0, 0, z1)]; T += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
+        if len(V) == 8 and V[0][0] < V[4][0]:                            # both plates meet under the cabin: otherwise the door gaps of the other side show as light lines in the arches
+            xm = (V[1][0] + V[4][0]) / 2
+            for j, x in ((1, xm), (2, xm), (4, xm), (7, xm)): V[j] = (x, *V[j][1:])
         if len(V) == 8:                                                  # and one across the car: from a front arch one looks out at the rear arch on the other side
             x = (V[0][0] + V[1][0] + V[4][0] + V[5][0]) / 4; y, z0, z1 = s.half(x, V[0][2] + 6) - 6, V[0][2], max(V[2][2], V[6][2]); k = len(V)
             V += [(x, -y, z0), (x, y, z0), (x, y, z1), (x, -y, z1)]; T += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
