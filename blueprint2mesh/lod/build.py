@@ -212,7 +212,8 @@ class Vehicle:
             fp = [(-4, zf), (max(sd[0][0] - 6, 5) if sd else h0 - 4, zf), *sd, (sd[-1][0] + 1.5 if sd else h1, H + 60), (-4, H + 60)] if sd else [(-4, zf), (h0, zf), (h1, H + 60), (-4, H + 60)]
             fp = round_off(fp, 1, 70); xf = -12.; tp = poly_([(xf, -4), *[(x, v) for x, v in curve(xf, xf, W + 9)], *rear[::-1], (rear[0][0], -4)])
             hs = [poly_(q) for q in t.get("hs", [])]
-            if t.get("hr"): tp = poly_([(xf, -4), (xf, W + 9), *t["hr"][::-1], (t["hr"][0][0], -4)])      # rear edge traced from the top view; `hs` is taken off in the side view
+            hr = t.get("hrl") if outl > .5 and t.get("hrl") else t.get("hr")      # `hrl`: a plainer rear edge for MEDIUM
+            if hr: tp = poly_([(xf, -4), (xf, W + 9), *hr[::-1], (hr[0][0], -4)])      # rear edge traced from the top view; `hs` is taken off in the side view
             if t.get("hp"): fp = poly_(t["hp"])                           # a hood that wraps round the wings, outline in the front view
             if hs: panel("hood", lambda g: (s.pr(fp, "front", -20, xc["e"][0] + 60, g) ^ s.pr(tp, "top", 0, H + 60, g)) - M3.batch_boolean([s.pr(q, "side", 47.2, 250, -g) for q in hs], m3.OpType.Add) - allcut)
             else: panel("hood", lambda g: (s.pr(fp, "front", -20, xc["e"][0] + 60, g) ^ s.pr(tp, "top", 0, H + 60, g)) - allcut)
