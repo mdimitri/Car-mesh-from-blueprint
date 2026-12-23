@@ -60,6 +60,7 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `wh_e` | star in a ring on the hub cap, outer radius (MAX and ULTRA) |
 | `cup` | hollows behind the door handles, `[[x0, x1, z0, z1], ..]` in the side view (MAX and ULTRA) |
 | `nl`, `tl` | nose and tail below the bumper in the side view, `[[x, z], ..]` from the floor upwards |
+| `wd` | how deep the body is hollow behind the window panes in cm (2.2); 5 where a window lies in a second colour (`tt`) and that colour shows through the pane |
 | `wr` | corner radius of windscreen and rear window, `[front, rear]`; the traced windscreen is then used exactly as drawn |
 | `nocowl` | 1 = no dark strip between hood and windscreen |
 | `em` | points of the roof edge between its front and rear end, `[[x, z], ..]` in the side view |

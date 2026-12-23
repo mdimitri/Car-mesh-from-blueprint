@@ -251,7 +251,7 @@ class Vehicle:
                 if e: s.P.append(dict(n="seal_" + name, mat=t.get("fm", "trim"), crease=False, parent=par, loops=e, cen=any(not c for _, c in e)))
             if low and outl < .5: s.add("glass_" + name, cutter(-.1) ^ s.shell(-.35, .9), "glass", parent=par); c = cutter(-.2) - s.In(2.2)      # lies inside the frame
             elif low: s.add("glass_" + name, cutter(.1) ^ s.shell(-s.up, .5), "glass", parent=par); c = cutter(-3.) - s.In(2.2)
-            else: s.add("glass_" + name, cutter(-seal - .02) ^ s.shell(.4, 1.3), "glass", parent=par); c = cutter(0) - (deeper if len(sp.get("side_glass", [])) > 5 and outl > .1 else s.In(2.2))
+            else: s.add("glass_" + name, cutter(-seal - .02) ^ s.shell(.4, 1.3), "glass", parent=par); c = cutter(0) - (deeper if len(sp.get("side_glass", [])) > 5 and outl > .1 else s.In(t.get("wd", 2.2)))
             if outl > .5 and len(sp.get("side_glass", [])) + len(t.get("gr", [])) > 5: return      # a bus with many windows: at the lowest level the panes lie on a closed skin
             if host in pan: pan[host] = pan[host] - c
             else: B = B - c
