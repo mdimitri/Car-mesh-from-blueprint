@@ -124,7 +124,7 @@ class Vehicle:
         if .6 < k < 1.7: q = shapely.affinity.translate(shapely.affinity.scale(q, 1, k), 0, (a[1] + a[3] - b[1] - b[3]) / 2)     # a lamp has the same height in both views
         out = lambda g, d: unary_union([g, *[poly_([u, v, (v[0] + d, v[1]), (u[0] + d, u[1])]) for u, v in zip(g.exterior.coords[:-1], g.exterior.coords[1:]) if abs(u[1] - v[1]) > .05]])
         if not s.t.get("asd"): q = s.reach_in(p, q, fr)             # asd: the lamp ends exactly where the side view draws it
-        return big(out(big(p), 3. if s.beyond(p, q, fr) > .42 else 30)), big(out(big(q), -30 if fr else 30))      # a lamp drawn clear of the corner keeps its outer edge
+        return big(p) if fr and s.t.get("hpk") else big(out(big(p), 3. if s.beyond(p, q, fr) > .42 else 30)), big(out(big(q), -30 if fr else 30))      # a lamp drawn clear of the corner keeps its outer edge
     def lamp_cut(s, q, g=0.):
         fr = q["end"] == "front"; L = s.xe; reach = 75 if fr else 70; p = round_off(list(q["p"].exterior.coords)[:-1], 0 if q["round"] else 1) if not q.get("rd") else q["p"]
         if s.low and s.disc(q): (x0, y0, x1, y1) = q["p"].bounds; A = shapely.affinity; p = A.scale(A.rotate(Point(0, 0).buffer(1, quad_segs=2 if s.outl > .5 else 3), 22.5 if s.outl > .5 else 15), (x1 - x0) / 1.92, (y1 - y0) / 1.92, origin=(0, 0)); p = A.translate(p, (x0 + x1) / 2, (y0 + y1) / 2)
@@ -675,9 +675,7 @@ def build(t, g, levels=("max", "ultra", "high", "medium")):
     for pair, low in ((("max",), False), (("ultra",), False), (("high", "medium"), True)) if fine_dv else ((("max", "ultra"), False), (("high", "medium"), True)):
         todo = [l for l in pair if l in levels]
         if not todo: continue
-        tv = t if "max" in pair else lean
-        if low and any(q.get("lod") == "hi" for q in tv.get("dv") or []): tv = {**tv, "dv": [q for q in tv["dv"] if q.get("lod") != "hi"]}      # 'hi': MAX and ULTRA only
-        v = Vehicle(tv, g, low)
+        v = Vehicle(t if "max" in pair else lean, g, low)
         ex = extras(coarse(v.spec) if low else v.spec, v.S)
         fine = tuple(q["n"] for q in t.get("tu") or [] if q.get("lod") == "high") or ("-",); finest = tuple(q["n"] for q in t.get("tu") or [] if q.get("lod") == "hi") or ("-",); plain = tuple(q["n"] for q in t.get("tu") or [] if q.get("lod") == "low") or ("-",)      # plain: simple copies for MEDIUM only
         for l in todo:

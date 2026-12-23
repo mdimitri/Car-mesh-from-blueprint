@@ -88,6 +88,9 @@ class Surface:
             k = np.arange(len(q)); mid = (k > a0) & (k < a1); z = np.interp(q[:, 0], xs, top); steep = np.abs(np.gradient(q[:, 1])) > .8; ok = mid & ~steep & (np.abs(z - q[:, 1]) < lim); q[ok, 1] = z[ok]
             for line, sel in ((nose, k <= a0), (tail, (k >= a1))):
                 x = np.interp(q[:, 1], zs, line); ok = sel & (np.abs(x - q[:, 0]) < lim) & (np.abs(np.gradient(ref[:, 1])) > .5) & (q[:, 1] > .3 * s.H * 0 + s.floor + 6); q[ok, 0] = x[ok]
+        if t.get('ct'):                                                 # stepped nose or tail: the centre line is the traced lines themselves, end to end
+            tp = [r[:2] for r in t['top']] + [t['top'][-1][2:]]; p = np.array(t['nl'] + t['nz'][::-1][1:] + tp[1:] + t['tz'][1:] + t['tl'][::-1][1:], float); q = resample(p, 1.)
+            a0 = np.linalg.norm(q - C[i], axis=1).argmin(); a1 = np.linalg.norm(q - C[j], axis=1).argmin()
         mk = [C[v] for n, v in s.names.items()]; return fair(q, t.get('lam', 110.), 18., 6, marks=mk + [q[k_] for k_ in range(len(q)) if k_ < a0 or k_ > a1][::3], long=(C[i], C[j], t.get('lamr', 9000.)), soft=t.get('crn', 14.))
 
     def _plan(s):

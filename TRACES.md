@@ -81,6 +81,8 @@ The program measures the outline, widths, wheels and plan shape from the drawing
 | `so` with `pts` | the body wrapped round loose points `[[x, v, z], ..]`; joined with `add` it follows curves, such as a bowed windscreen and its frame |
 | `so`: `one` | `'L'` or `'R'`: a piece (with `mid=0`) that stands on one side of the car only but follows its skin, such as a number plate beside the grille |
 | `so`: `at_v`, `low` | a piece drawn round its own centre and set this far to the car's left (minus: right), such as a spare wheel; corners of a `rev` piece at HIGH and MEDIUM |
+| `hpk` | 1 = the head lamp keeps its end outline `Hp` exactly (hollows between round cells stay); draw the outer cell out to v 99 |
+| `ct` | 1 = the centre line follows the traced end lines `nl`, `nz`, `top`, `tz`, `tl` themselves; for noses and tails with a step in them |
 | `dv` with `wing`, `sh` | wings lying lower than the hood, outside the line `[[x, v], ..]`; back door hinged at the side (1 = the car's left, -1 = right) |
 | `twin` | half gap in cm. Two tail doors (`hatch_L`, `hatch_R`), parted on the centre line, each hinged at its outer side. The rear glass is kept clear of the centre by this much. |
 | `twv` | `[to, edge]`: tail doors of unequal width (with `twin`). The parting line moves to `to` cm, plus is the car's left; from `edge` cm outwards nothing moves. |
