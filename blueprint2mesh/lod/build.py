@@ -657,7 +657,7 @@ def build(t, g, levels=("max", "ultra", "high", "medium")):
         if not todo: continue
         v = Vehicle(t if "max" in pair else lean, g, low)
         ex = extras(coarse(v.spec) if low else v.spec, v.S)
-        fine = tuple(q["n"] for q in t.get("tu") or [] if q.get("lod") == "high") or ("-",)
+        fine = tuple(q["n"] for q in t.get("tu") or [] if q.get("lod") == "high") or ("-",); finest = tuple(q["n"] for q in t.get("tu") or [] if q.get("lod") == "hi") or ("-",)
         for l in todo:
-            v.carve(LEVELS[l]["outl"]); out[l] = finish(v.level(l, [Part(p.name, p.V, p.F, p.mat, p.pivot, p.parent, dict(p.extras or {})) for p in ex if not (l == "medium" and p.name.startswith(fine))]))
+            v.carve(LEVELS[l]["outl"]); out[l] = finish(v.level(l, [Part(p.name, p.V, p.F, p.mat, p.pivot, p.parent, dict(p.extras or {})) for p in ex if not (l == "medium" and p.name.startswith(fine) or low and p.name.startswith(finest))]))
     return out, v.spec.get("paint")
