@@ -13,6 +13,7 @@ from shapely.ops import unary_union
 from ..cage import Part, check, light_info
 from ..gltf import write_glb
 from . import mesh as K
+from .attach import attach
 from .frames import frame, loops
 from .bits import bar, bumper, mirror, round_off, wheel
 from .solid import Solids
@@ -641,6 +642,8 @@ def finish(parts, extra_names=()):
     names = {p.name for p in out}
     for p in out:
         if p.parent and p.parent not in names: p.parent = None
+    on = attach([(p.name, p.V, p.F, p.parent) for p in out])
+    for p in out: p.parent = on.get(p.name, p.parent)
     return out, bad
 
 

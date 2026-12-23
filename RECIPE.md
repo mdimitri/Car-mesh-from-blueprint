@@ -195,3 +195,5 @@ For every closed band, also decide its material. A line drawing does not shade i
 - **Open cars.** Behind the windscreen only its pillars and header remain; no body may be left between them.
 - **Louvres.** They stand 0.5 cm proud of the skin and follow its slope; at the same height as the skin they vanish.
 - **One grille or two.** A badge in the middle of a grille does not split it. Look at the frame line in the front view.
+- **Pieces on moving panels.** Plate, badges, rear wiper, spoiler and handles must move with the door, bonnet or tailgate they lie on. The builder hangs them there by itself (`lod/attach.py`); `tools/attach.py` does the same for finished files.
+- **Plastic bumper with lamps in it.** When fog lamps or an intake disappear at ULTRA, the bumper has too few triangles: the pocket was reduced away.
