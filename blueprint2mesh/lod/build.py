@@ -152,6 +152,8 @@ class Vehicle:
         for i, a in enumerate(sp["arches"]):
             r = (a["a"] + a["b"]) / 2; o = (t.get("ap") or {}).get(str(i))     # an arch that is not round, outline from the side view
             B -= s.pr(round_off(o, 0 if low else 1, 80), "side", a["depth_v"], W + 40) if o else M3.cylinder(90, r, r, 64 if not low else 24).rotate((90, 0, 0)).translate((a["axle"][0], a["depth_v"] + 90, -a["axle"][1]))
+        s.pits = [(poly_(q["top"]), q["z"], q.get("m", "trim")) for q in t.get("pit") or []]      # an open cockpit: hollowed out from above inside a drawn outline, down to z
+        for p, z, _ in s.pits: B -= s.pr(p, "top", z, 999)
         lay = (lambda a, b, c, d: s.shell(c, d)) if low else (lambda a, b, c, d: s.shell(a, b)); pock = s.In(3.5); deep = s.In(4.4); deeper = s.In(5.2); s.dark = []; s.LP = Ls = s.lamps(); cuts = []
         # ---- lamps
         for i, q in enumerate(Ls):
@@ -369,6 +371,7 @@ class Vehicle:
         """a block from its drawn outlines: where the prisms of its views meet; `hull` wraps several blocks, `add` and `no` join and take away more, `rev` turns an outline of [radius, length] round an axis, `tilt` raises its far end by degrees, `sv` makes it wider or narrower"""
         M = None; b = q.get("box")
         if "hull" in q: M = M3.batch_hull([s.solid(k) for k in q["hull"]])
+        if "pts" in q: M = M3.hull_points(np.array(q["pts"], np.float32))      # the body wrapped round loose points [x, v, z]
         if "rev" in q: r = [(max(a, 0), b_) for a, b_ in q["rev"]]; n = q.get("seg", 40) if not s.low else q.get("low", (12, 8))[0 if s.outl < .5 else 1]; M = m3.CrossSection([np.array(orient(Polygon(r)).exterior.coords)[:-1]]).revolve(n).rotate((0, 0, 180 / n)); M = (M.rotate((0, 90, 0)) if q.get("ax", "x") == "x" else M.rotate((-90, 0, 0)) if q["ax"] == "y" else M).rotate((0, -q.get("tilt", 0), 0)).scale((1, q.get("sv", 1), 1)).translate(q["at"])
         for v, far in (("side", (-9, 300)), ("front", (-90, 1600)), ("top", (-90, 400))):
             if v in q: k = s.pr(Polygon(q[v]).buffer(0), v, *(q["y"] if v == "side" and "y" in q else far)); M = k if M is None else M ^ k
@@ -416,6 +419,7 @@ class Vehicle:
         if body:
             if s.max: m[~O & (f > -.7) & (C[:, 2] > s.S.floor + 1.5) & (n[:, 2] > -.5)] = "paint"
             if s.spec.get("bed") and hasattr(s, "bedbox"): a, b, h, z = s.bedbox; m[(C[:, 0] > a + .3) & (C[:, 0] < b - .3) & (C[:, 1] < h - .3) & (C[:, 2] > z + .3) & (f < -4)] = "trim"; m[(C[:, 0] > a - .5) & (C[:, 0] < b + .5) & (C[:, 1] < h + .5) & (C[:, 2] > z - .5) & (np.abs(n[:, 2]) < .3) | (np.abs(C[:, 2] - z) < .3) & (C[:, 1] < h + .5) & (C[:, 0] > a) & (C[:, 0] < b)] = "trim"
+        for p, z, mt in s.pits: k = ~O & (C[:, 2] > z - .3); k[k] = shapely.contains_xy(p.buffer(.35), C[k][:, 0], C[k][:, 1]); m[k] = mt
         for e, p in s.dark:                                             # the floor of an opening, also of one that lies in the hood or lid
             k = ~O & ((C[:, 0] < 60) if e == "front" else (C[:, 0] > s.xe - 60))
             if not body: k &= (f > -4.) & ((n * K.grad(s.f, C)).sum(1) > -.2)
