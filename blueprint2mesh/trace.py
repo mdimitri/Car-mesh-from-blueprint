@@ -421,7 +421,7 @@ def build_spec(t: dict, g) -> dict:
         spec["handles"] = hs
     gx = min(x for x, _ in t["g"][0]) if t.get("g") else E[1][0] + 10
     mi = t.get("mi", [gx + 9, belt + 9]); mv = t.get("mv", [W + 3, W + 20]); mh = t.get("mh", 6.5)
-    if mi: spec["mirror"] = dict(base=[mi[0], -t.get("mz", belt + .5)], arm_v=0, housing_v=mv, housing_y=[-mi[1] - mh, -mi[1] + mh], x=[mi[0] - 5, mi[0] + 6], mat=t.get("mm", "paint"), round=t.get("mo", .55), arm=t.get("ma"))
+    if mi: spec["mirror"] = dict(base=[mi[0], -t.get("mz", belt + .5)], arm_v=0, housing_v=mv, housing_y=[-mi[1] - mh, -mi[1] + mh], x=[mi[0] - t.get("mx", [5, 6])[0], mi[0] + t.get("mx", [5, 6])[1]], mat=t.get("mm", "paint"), round=t.get("mo", .55), arm=t.get("ma"))
     if t.get("rl"):
         q = t["rl"]; x0, x_1 = (q if isinstance(q, list) else (C[2] + 24, min(C[3] - 8, E[3][0] - 6))); n = np.linspace(x0, x_1, 6)
         i0, i1 = (next(i for i, k in enumerate(o) if k.get("n") == n) for n in ("cowl", "tail_top")); ez = lambda x: float(np.interp(x, [k["e"][0] for k in o[i0:i1 + 1]], [-k["e"][1] for k in o[i0:i1 + 1]])); v = lambda x: half(x, ez(x)) - 5
