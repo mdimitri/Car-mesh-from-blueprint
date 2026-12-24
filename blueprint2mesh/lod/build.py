@@ -622,7 +622,7 @@ class Vehicle:
 STD = re.compile(r"^(body|hood$|hatch|trunk|door_[FR][LR]|glass|light_(head|tail|turn_[FR]|fog|turn_side)|cover_|cluster_|reflector|wheel_|mirror_|plate_|bumper_|rub_strip|handle_|trim_|bed|grille|cell)")
 def coarse(spec):
     """truck blocks for the lower levels: roller shutters with few slats, turned bodies with few sides"""
-    spec = {**spec, "tubes": [{**q, "seg": min(q.get("seg", 6), 5)} for q in spec.get("tubes", [])]}; kit = []
+    spec = {**spec, "tubes": [{**q, "seg": min(q.get("seg", 6), 10 if q.get("r", 0) > 15 else 5)} for q in spec.get("tubes", [])]}; kit = []
     for q in spec.get("kit", []):
         q = dict(q)
         if "sh" in q: m = isinstance(q["sh"][0], list); q["sh"] = [[*k[:4], 2] for k in (q["sh"] if m else [q["sh"]])]
