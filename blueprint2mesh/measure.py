@@ -101,6 +101,9 @@ def straighten(g, t):
     if t.get("xm"):                                                   # side view shot in perspective: lengths as [drawn, true] pairs (`ks` sets the scale of its heights)
         u, w = np.array(sorted(t["xm"]), float).T; h, wd = out["side"][0].shape[:2]; x = np.arange(wd) / S - 10; d = np.interp(x, w, u); d = np.where(x < w[0], u[0] + x - w[0], np.where(x > w[-1], u[-1] + x - w[-1], d))
         mx = ((d + 10) * S).astype(np.float32)[None].repeat(h, 0); my = np.arange(h, dtype=np.float32)[:, None].repeat(wd, 1); out["side"][:2] = [cv2.remap(q, mx, my, cv2.INTER_LINEAR, borderValue=b) for q, b in zip(out["side"][:2], (255, 0))]
+    if t.get("sy"):                                                   # side view drawn taller (or lower) than it is long: heights drawn = true * sy
+        h, wd = out["side"][0].shape[:2]; y = top - np.arange(h) / S; my = ((top - y * t["sy"]) * S).astype(np.float32)[:, None].repeat(wd, 1); mx = np.arange(wd, dtype=np.float32)[None].repeat(h, 0)
+        out["side"][:2] = [cv2.remap(q, mx, my, cv2.INTER_LINEAR, borderValue=b) for q, b in zip(out["side"][:2], (255, 0))]
     out["wheels"] = [tuple(q) for q in t["wh"]] if "wh" in t else sorted([((L - (a + .5) / k) if right else (a + .5) / k, r / k) for a, _, r in s.wheels])
     if "r" in t: out["wheels"] = [(x, t["r"]) for x, _ in out["wheels"]]
     out["H"] = H
