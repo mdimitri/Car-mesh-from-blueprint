@@ -1,8 +1,25 @@
 """Small z-buffered software renderer: shaded preview sheets and orthographic views for checking against the drawing."""
 from __future__ import annotations
+import os
 import cv2
 import numpy as np
 from .gltf import MATERIALS, corners
+
+_GPU_OK: bool | None = None
+
+
+def _try_gpu_render(parts, az, el, w, h, scale, centre, bg, paint, packed):
+    global _GPU_OK
+    if _GPU_OK is False or os.environ.get("B2M_CPU_RENDER") == "1":
+        return None
+    try:
+        from . import gpu_preview
+        img = gpu_preview.render(parts, az, el, w=w, h=h, scale=scale, centre=centre, bg=bg, paint=paint, packed=packed)
+        _GPU_OK = True
+        return img
+    except Exception:
+        _GPU_OK = False
+        return None
 
 
 def camera(az, el):
@@ -13,7 +30,11 @@ def camera(az, el):
     return np.array([right, up, to])
 
 
-def render(parts, az, el, w=900, h=520, scale=None, centre=None, ss=2, wire=False, bg=236, offsets=None, paint=None):
+def render(parts, az, el, w=900, h=520, scale=None, centre=None, ss=2, wire=False, bg=236, offsets=None, paint=None, packed=None):
+    if not wire and offsets is None:
+        gpu_img = _try_gpu_render(parts, az, el, w, h, scale, centre, bg, paint, packed)
+        if gpu_img is not None:
+            return gpu_img
     W, H = w * ss, h * ss
     R = camera(az, el)
     allv = np.vstack([p.V for p in parts]); c = (allv.max(0) + allv.min(0)) / 2 if centre is None else np.asarray(centre, float)
