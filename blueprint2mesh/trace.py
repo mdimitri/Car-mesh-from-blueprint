@@ -74,11 +74,9 @@ def _build_closed(t: dict, g):
 
 
 def tidy(t: dict) -> dict:
-    """Keep the side windows below the edge of the roof and the head lamps below the edge of the hood: a pane or lens that touches the edge bends it."""
-    q = dict(t); E = t["E"]; xs, zs = [p[0] for p in E], [p[1] for p in E]
+    """Keep the head lamps below the edge of the hood (side windows are clipped to the true curved roof edge ring in build_spec)."""
+    q = dict(t); E = t["E"]
     if not t.get("noT"):
-        lim = lambda x: float(np.interp(x, xs, zs)) - 2.2
-        q["g"] = [[[x, round(min(z, max(lim(x), E[1][1] + 6)), 1)] if E[1][0] < x < E[-2][0] else [x, z] for x, z in w] for w in t.get("g", [])]
         if t.get("Hp") and not t.get("Hs"): q["Hp"] = [[v, min(z, E[0][1] - 2)] for v, z in t["Hp"]]
     return q
 
@@ -273,7 +271,7 @@ def build_spec(t: dict, g) -> dict:
     # ---- side: glass, doors, grid
     frame = ring.buffer(-t.get("tm", 1.5) - 1.3, join_style="mitre"); glass = []
     for q in t.get("g", []):                                          # keep panes and their trim clear of the roof edge
-        q = Polygon([(x, -z) for x, z in q]).intersection(frame); q = max(getattr(q, "geoms", [q]), key=lambda k: k.area).simplify(.5)
+        q = Polygon([(x, -z) for x, z in q]).intersection(frame); q = max(getattr(q, "geoms", [q]), key=lambda k: k.area).simplify(.2)
         glass.append({"outline": [list(k) for k in list(q.exterior.coords)[:-1]]})
     holes = [Point(a["axle"]).buffer(1, 24) for a in arches]
     from shapely.affinity import scale as sc
